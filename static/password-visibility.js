@@ -17,6 +17,7 @@ document.querySelectorAll('input[type="password"]').forEach(input => {
   function setVisible(visible) {
     input.type = visible ? "text" : "password";
     button.dataset.visible = String(visible);
+    button.setAttribute("aria-pressed", String(visible));
     button.setAttribute("aria-label", (visible ? "隐藏" : "显示") + label);
     button.title = button.getAttribute("aria-label");
   }

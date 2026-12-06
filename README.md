@@ -10,7 +10,9 @@ Self-hostable, teacher-reviewed AI homework grading workbench for primary-school
 - 逐题核对、框选重识别、文字重新判题
 - 学生历史与反馈归档、多教师账号隔离
 - 私有图片存储、调用用量与费用估算
-- 手机浏览器使用，深色与浅色模式
+- 手机连续批改、红笔批注、班级共性错题统计和安全 CSV 导出
+- 独立空白试卷解析、数学验算与教师可复核的步骤图解
+- 可配置 DeepSeek 或 Gemini，手机浏览器使用，深色与浅色模式
 - 离线模拟演示：不需要真实学生照片或 API 密钥
 
 ## Try the offline demo / 无密钥演示
@@ -22,7 +24,8 @@ python -m venv .venv
 # Linux/macOS
 . .venv/bin/activate
 # Windows PowerShell: .venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.lock.txt
+python models/fetch_orientation.py
 python tests/preview_server.py
 ```
 
@@ -34,7 +37,7 @@ Username: `admin`; password: `offline-preview-only`.
 
 ```bash
 cp .env.example .env
-# Enter a valid DEEPSEEK_API_KEY in .env and configure domain settings
+# Configure your domain and HTTPS origin in .env; set a provider key in the teacher settings
 docker compose run --rm --no-deps app python manage.py setup
 docker compose up -d --build
 ```
@@ -54,7 +57,7 @@ node tests/test_password_visibility.js
 node tests/test_math_preview.js
 ```
 
-Some integrations need extra system dependencies. Offline tests should not call a real model. Run them before shipping.
+Before running local tests, install the pinned requirements and run `python models/fetch_orientation.py`. The test suite uses generated worksheets and mocked model responses, not real pupil photos or paid APIs.
 
 ## Privacy and limitations / 隐私与限制
 

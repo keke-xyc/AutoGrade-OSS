@@ -72,3 +72,25 @@ def apply_anchors(questions, anchors):
             y1 = min(1, max(b["y"]+b["height"] for b in boxes)+.003)
             q["bbox"] = {"x": x0, "y": y0, "width": x1-x0, "height": y1-y0}
     return sum(q["bbox"] is not None for q in questions)
+
+
+def apply_step_anchors(questions, anchors):
+    """Only circle detected text already assigned to this question, never model coordinates."""
+    by_id = {a["id"]: a for a in anchors}
+    for q in questions:
+        report = q.get("step_review")
+        if not isinstance(report, dict):
+            continue
+        allowed = set(q.get("anchor_ids", [])) & by_id.keys()
+        for issue in report.get("issues", []):
+            ids = issue.get("anchor_ids", [])
+            valid = isinstance(ids, list) and 0 < len(ids) <= 120 and all(type(i) is int and i in allowed for i in ids)
+            ids = list(dict.fromkeys(ids)) if valid else []
+            issue.update(anchor_ids=ids, bbox=None, state="pending")
+            if ids:
+                boxes = [by_id[i]["bbox"] for i in ids]
+                x0 = max(0, min(b["x"] for b in boxes)-.003)
+                y0 = max(0, min(b["y"] for b in boxes)-.003)
+                x1 = min(1, max(b["x"]+b["width"] for b in boxes)+.003)
+                y1 = min(1, max(b["y"]+b["height"] for b in boxes)+.003)
+                issue["bbox"] = {"x": x0, "y": y0, "width": x1-x0, "height": y1-y0}

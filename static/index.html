@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="text-scale" content="scale">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f5f6f2">
   <meta name="description" content="小学数学作业批改与家长回复工作台">
@@ -11,13 +12,26 @@
   <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/workspace.css">
+  <link rel="stylesheet" href="/static/paper-workbench.css">
+  <link rel="stylesheet" href="/static/math-diagram.css">
+  <link rel="stylesheet" href="/static/mobile-workflow.css">
   <script src="/static/vendor/katex/katex.min.js" defer></script>
   <script src="/static/math-preview.js" defer></script>
-  <script src="/static/vendor/mathlive/mathlive.min.js" defer></script>
   <script src="/static/math-input.js" defer></script>
+  <script src="/static/review-drafts.js" defer></script>
   <script src="/static/password-visibility.js" defer></script>
   <script src="/static/review-priority.js" defer></script>
+  <script src="/static/review-navigation.js" defer></script>
+  <script src="/static/review-inline-image.js" defer></script>
   <script src="/static/workspace-ui.js" defer></script>
+  <script src="/static/red-pen.js" defer></script>
+  <script src="/static/math-diagram.js" defer></script>
+  <script src="/static/study-bridge.js" defer></script>
+  <script src="/static/paper-ui.js" defer></script>
+  <script src="/static/paper-workbench.js" defer></script>
+  <script src="/static/api-settings.js" defer></script>
+  <script src="/static/student-analytics.js" defer></script>
+  <script src="/static/class-analytics.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -28,115 +42,309 @@
     <symbol id="theme-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
   </svg>
   <div id="login-screen" class="login-screen">
-    <div class="login-card">
-      <div class="brand-mark">笺</div>
-      <p class="eyebrow">老师的日常教学助手</p>
-      <h1>作业小笺</h1>
-      <p class="muted">批改有依据，反馈有温度。</p>
-      <details class="theme-control" data-theme-control>
-        <summary aria-label="外观主题：跟随系统" title="外观主题：跟随系统"><svg class="theme-icon" aria-hidden="true"><use data-theme-icon href="#theme-system"></use></svg></summary>
-        <div class="theme-menu" role="group" aria-label="外观主题">
-          <button type="button" data-theme-choice="system" aria-pressed="true"><svg class="theme-icon" aria-hidden="true"><use href="#theme-system"></use></svg><span>跟随系统</span><svg class="theme-check" aria-hidden="true"><use href="#theme-check"></use></svg></button>
-          <button type="button" data-theme-choice="light" aria-pressed="false"><svg class="theme-icon" aria-hidden="true"><use href="#theme-light"></use></svg><span>浅色</span><svg class="theme-check" aria-hidden="true"><use href="#theme-check"></use></svg></button>
-          <button type="button" data-theme-choice="dark" aria-pressed="false"><svg class="theme-icon" aria-hidden="true"><use href="#theme-dark"></use></svg><span>深色</span><svg class="theme-check" aria-hidden="true"><use href="#theme-check"></use></svg></button>
+    <main class="login-card">
+      <div class="login-head">
+        <div class="login-brand">
+          <div class="brand-mark" aria-hidden="true">笺</div>
+          <div class="login-brand-text">
+            <p class="eyebrow">老师的日常教学助手</p>
+            <h1>作业小笺</h1>
+          </div>
         </div>
-      </details>
-      <form id="login-form">
-        <label for="username">账号</label>
-        <input id="username" autocomplete="username" maxlength="32" required placeholder="输入管理员分配的账号" autocapitalize="none" spellcheck="false">
-        <label for="password">密码</label>
-        <input id="password" type="password" autocomplete="current-password" required placeholder="输入你的工作台密码">
-        <button class="button primary" type="submit">进入工作台 <span>→</span></button>
+        <details class="theme-control" data-theme-control>
+          <summary aria-label="外观主题：跟随系统" title="外观主题：跟随系统"><svg class="theme-icon" aria-hidden="true"><use data-theme-icon href="#theme-system"></use></svg></summary>
+          <div class="theme-menu" role="group" aria-label="外观主题">
+            <button type="button" data-theme-choice="system" aria-pressed="true"><svg class="theme-icon" aria-hidden="true"><use href="#theme-system"></use></svg><span>跟随系统</span><svg class="theme-check" aria-hidden="true"><use href="#theme-check"></use></svg></button>
+            <button type="button" data-theme-choice="light" aria-pressed="false"><svg class="theme-icon" aria-hidden="true"><use href="#theme-light"></use></svg><span>浅色</span><svg class="theme-check" aria-hidden="true"><use href="#theme-check"></use></svg></button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false"><svg class="theme-icon" aria-hidden="true"><use href="#theme-dark"></use></svg><span>深色</span><svg class="theme-check" aria-hidden="true"><use href="#theme-check"></use></svg></button>
+          </div>
+        </details>
+      </div>
+      <p class="login-subtitle">批改有依据，反馈有温度。</p>
+      <form id="login-form" class="login-form">
+        <div class="login-field">
+          <label for="username">账号</label>
+          <input id="username" name="username" autocomplete="username" maxlength="32" required placeholder="输入管理员分配的账号" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next">
+        </div>
+        <div class="login-field">
+          <label for="password">密码</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="输入你的工作台密码" enterkeyhint="done">
+        </div>
+        <button class="button primary login-submit" type="submit">进入工作台 <span aria-hidden="true">→</span></button>
       </form>
       <p id="login-error" class="error-text" role="alert"></p>
-      <p class="fine">账号由管理员创建。忘记密码时，请联系管理员重置。</p>
+      <p class="fine">账号由管理员创建，忘记密码请联系管理员重置。</p>
       <noscript>请启用浏览器 JavaScript 后使用工作台。</noscript>
-    </div>
-    <footer class="fine"></footer>
+    </main>
   </div>
   <div id="workspace" hidden>
+    <button type="button" id="skip-to-main" class="skip-link visually-hidden">跳至正文</button>
     <aside class="sidebar">
-      <a class="brand" href="#queue"><span class="brand-mark">笺</span><span>作业小笺<small>教师工作台</small></span></a>
+      <a class="brand" href="#queue"><span class="brand-mark" aria-hidden="true">笺</span><span>作业小笺<small>教师工作台</small></span></a>
       <p class="nav-label">日常工作</p>
       <nav class="desktop-nav" aria-label="主导航">
-        <a href="#queue" data-nav="queue"><span>▦</span> 作业待办 <i id="nav-count">0</i></a>
-        <a href="#upload" data-nav="upload"><span>＋</span> 导入作业</a>
-        <a href="#students" data-nav="students"><span>◉</span> 学生档案</a>
-        <a href="#account" data-nav="account"><span>⚙</span> 账号设置</a>
+        <a href="#queue" data-nav="queue"><span aria-hidden="true">▦</span> 作业待办 <i id="nav-count">0</i></a>
+        <a href="#upload" data-nav="upload"><span aria-hidden="true">＋</span> 导入作业</a>
+        <a href="#papers" data-nav="papers"><span aria-hidden="true">▤</span> 试卷解析</a>
+        <a href="#students" data-nav="students"><span aria-hidden="true">◉</span> 学生档案</a>
+        <a href="#account" data-nav="account"><span aria-hidden="true">⚙</span> 账号设置</a>
+        <a href="#api-config" data-nav="api-config" id="nav-api-config" hidden><span aria-hidden="true">✦</span> 模型配置</a>
       </nav>
-      <div class="sidebar-note"><span class="small-leaf">✦</span><strong>让每次反馈都有依据</strong><p>AI准备初稿，你来确认。<br>把更多时间留给孩子。</p></div>
-      <div class="sidebar-bottom"><span class="avatar">师</span><div><strong id="account-name">我的工作台</strong><small id="account-role">老师</small></div><button id="logout" class="icon-button" aria-label="退出登录">↪</button></div>
+      <div class="sidebar-note"><span class="small-leaf" aria-hidden="true">✦</span><strong>让每次反馈都有依据</strong><p>AI准备初稿，你来确认。<br>把更多时间留给孩子。</p></div>
+      <div class="sidebar-bottom"><span class="avatar" aria-hidden="true">师</span><div><strong id="account-name">我的工作台</strong><small id="account-role">老师</small></div><button id="logout" type="button" class="icon-button" aria-label="退出登录"><span aria-hidden="true">↪</span></button></div>
     </aside>
     <main>
-      <header class="topbar"><a class="mobile-brand" href="#queue">▧ 作业小笺</a><span class="topbar-label">每日作业 / 老师工作台</span><span id="today" class="muted"></span><details class="theme-control" data-theme-control>
+      <header class="topbar"><a class="mobile-brand" href="#queue"><span aria-hidden="true">▧</span> 作业小笺</a><span class="topbar-label">每日作业 / 老师工作台</span><span id="today" class="muted"></span><details class="theme-control" data-theme-control>
         <summary aria-label="外观主题：跟随系统" title="外观主题：跟随系统"><svg class="theme-icon" aria-hidden="true"><use data-theme-icon href="#theme-system"></use></svg></summary>
         <div class="theme-menu" role="group" aria-label="外观主题">
           <button type="button" data-theme-choice="system" aria-pressed="true"><svg class="theme-icon" aria-hidden="true"><use href="#theme-system"></use></svg><span>跟随系统</span><svg class="theme-check" aria-hidden="true"><use href="#theme-check"></use></svg></button>
           <button type="button" data-theme-choice="light" aria-pressed="false"><svg class="theme-icon" aria-hidden="true"><use href="#theme-light"></use></svg><span>浅色</span><svg class="theme-check" aria-hidden="true"><use href="#theme-check"></use></svg></button>
           <button type="button" data-theme-choice="dark" aria-pressed="false"><svg class="theme-icon" aria-hidden="true"><use href="#theme-dark"></use></svg><span>深色</span><svg class="theme-check" aria-hidden="true"><use href="#theme-check"></use></svg></button>
         </div>
-      </details><button id="mobile-logout" type="button" class="text-button mobile-logout">退出</button></header>
-      <div id="api-banner" class="notice" hidden>尚未连接 DeepSeek。请在电脑的 .env 填写密钥并重启服务；学生档案可以先使用。</div>
+      </details></header>
+      <div id="api-banner" class="notice" hidden>尚未连接模型接口。请管理员前往模型配置页面设置接口与密钥；学生档案可以先使用。</div>
       <section id="queue-view" class="view">
-        <div class="page-heading queue-heading"><div><p class="eyebrow">每日教学 · 作业工作台</p><h1>作业待办</h1><p class="muted">先完成需要你确认的作业，其余交给系统准备。</p></div><a class="button primary queue-create" href="#upload">＋ 导入作业</a></div>
-        <div class="stats"><div><span>需处理</span><strong id="stat-review">0</strong><small>待复核或处理失败</small></div><div><span>处理中</span><strong id="stat-processing">0</strong><small>上传成功后，可切回微信</small></div><div><span>今日已归档</span><strong id="stat-confirmed">0</strong><small>作业日期为今天</small></div></div>
-        <details class="stats-explanation"><summary>统计说明</summary><p class="fine">“今日”按作业日期计算；统计涵盖全部作业，不随下面的筛选变化。</p></details>
-        <div class="section-heading queue-section-heading"><h2>作业清单 <span id="list-count" class="count-pill">0</span></h2><button id="refresh" class="text-button" type="button" aria-label="刷新作业清单">↻ 刷新</button></div>
-        <div class="filter-bar" role="group" aria-label="作业状态筛选"><button class="filter active" data-filter="pending" aria-pressed="true">待处理</button><button class="filter" data-filter="confirmed" aria-pressed="false">已确认</button><button class="filter" data-filter="all" aria-pressed="false">全部作业</button></div>
-        <details id="job-filter-panel" class="job-filter-panel"><summary>更多筛选 <span id="job-filter-status" class="fine" hidden></span></summary><div class="job-filters" role="group" aria-label="学生与作业日期筛选">
-          <div><label for="job-student-filter">学生</label><select id="job-student-filter"><option value="">全部学生</option></select></div>
-          <details class="date-filters"><summary><span id="date-filter-label">日期筛选</span></summary><div class="date-range"><div><label for="job-day-from">开始日期</label><input id="job-day-from" type="date"></div><div><label for="job-day-to">结束日期</label><input id="job-day-to" type="date"></div></div></details>
-        </div></details>
+        <div class="page-heading queue-heading"><div><p class="eyebrow">每日教学 · 作业工作台</p><h1>作业待办</h1><p class="muted queue-subtitle">先完成需要你确认的作业，其余交给系统准备。</p></div><a class="button primary queue-create" href="#upload">＋ 导入作业</a></div>
+        <div class="stats" role="group" aria-label="作业统计与快捷筛选"><button type="button" class="stat-card" data-stat-filter="pending"><span>需处理</span><strong id="stat-review">0</strong><small>待复核或失败</small></button><button type="button" class="stat-card" data-stat-filter="pending"><span>处理中</span><strong id="stat-processing">0</strong><small>后台自动批改</small></button><button type="button" class="stat-card" data-stat-filter="confirmed"><span>今日已归档</span><strong id="stat-confirmed">0</strong><small>按作业日期</small></button></div>
+        <div class="section-heading queue-section-heading"><h2>作业清单 <span id="list-count" class="count-pill">0</span></h2><button id="refresh" class="text-button" type="button" aria-label="刷新作业清单"><span aria-hidden="true">↻</span> 刷新</button></div>
+        <search aria-label="筛选作业">
+          <div class="queue-filter-row">
+            <div class="filter-bar" role="group" aria-label="作业状态筛选"><button type="button" class="filter active" data-filter="pending" aria-pressed="true">待处理</button><button type="button" class="filter" data-filter="confirmed" aria-pressed="false">已确认</button><button type="button" class="filter" data-filter="all" aria-pressed="false">全部</button></div>
+            <details id="job-filter-panel" class="job-filter-panel"><summary>筛选 <span id="job-filter-status" class="fine" hidden></span></summary><div class="job-filters" role="group" aria-label="学生与作业日期筛选">
+              <div><label for="job-student-filter">学生</label><select id="job-student-filter"><option value="">全部学生</option></select></div>
+              <div><label for="job-day-from">开始日期</label><input id="job-day-from" type="date"></div>
+              <div><label for="job-day-to">结束日期</label><input id="job-day-to" type="date"></div>
+              <div class="job-filter-actions"><button type="button" id="job-filter-clear" class="text-button" hidden>清除筛选</button></div>
+            </div></details>
+          </div>
+        </search>
         <div id="jobs-list" class="job-grid"></div>
         <nav id="job-pagination" class="job-pagination" aria-label="作业分页" hidden></nav>
 
       </section>
       <section id="upload-view" class="view" hidden>
-        <div class="page-heading upload-heading"><div><p class="eyebrow">新建批改任务</p><h1>导入作业</h1><p class="muted">选择学生和作业照片，确认页序后提交。可以一次导入多页。</p></div></div>
+        <div class="page-heading upload-heading"><div><p class="eyebrow">新建批改任务</p><h1>导入作业</h1><p class="muted">选学生、拍照或选图，确认后即可提交。</p></div></div>
+        <div id="upload-linked-paper" class="upload-linked-banner" hidden><span id="upload-linked-paper-text"></span><button type="button" id="upload-unlink-paper" class="text-button">取消关联</button></div>
+        <div id="upload-repeat-paper" class="upload-linked-banner upload-repeat-banner" hidden><span id="upload-repeat-paper-text"></span><div class="upload-repeat-actions"><button type="button" id="upload-repeat-apply" class="button secondary">沿用试卷继续导入</button><button type="button" id="upload-repeat-dismiss" class="text-button">关闭</button></div></div>
         <form id="upload-form" class="upload-layout">
-          <div class="panel upload-details-panel"><div class="panel-title"><span class="step">01</span><h2>作业信息</h2></div><label for="student-select">学生</label><div class="input-row"><select id="student-select" required><option value="">请选择学生</option></select><button type="button" class="button secondary" id="add-student">＋ 新建</button></div><div class="field"><label for="assignment-day">作业日期</label><input type="date" id="assignment-day" required></div><details class="reference"><summary>添加参考答案（选填）</summary><textarea aria-label="参考答案与评分要求（选填）" id="reference" rows="5" maxlength="6000" placeholder="统一作业可以补充参考答案、评分要求。"></textarea></details><details class="upload-help"><summary>拍摄与上传建议</summary><p>每次只提交一个孩子的一份作业。照片尽量包含完整题干和实际作答，并按练习册顺序排列。</p></details></div>
-          <div class="panel upload-photos-panel"><div class="panel-title"><span class="step">02</span><h2>作业照片</h2></div><label class="dropzone" id="dropzone" for="photo-input"><span class="upload-symbol">＋</span><strong>添加作业照片</strong><span>支持多选 · JPG / PNG / WebP / HEIC / HEIF</span><small>每张20MB、2500万像素以内，最多10张</small></label><input id="photo-input" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.mpo,.heic,.heif,image/heic,image/heif,image/heic-sequence,image/heif-sequence" multiple class="visually-hidden"><div id="photo-list" class="photo-grid"></div><p id="photo-count" class="fine">尚未选择照片</p><details class="upload-help"><summary>图片预览与支持格式说明</summary><p class="fine">HEIC / HEIF 选择后会上传到本服务生成预览，不调用 AI；正式提交批改时才产生 API 费用。</p></details><details class="original-upload" id="original-section"><summary>＋ 上传空白原题（选填）</summary><p class="fine">孩子的约分、涂改遮住题目时，可补充相同版本的空白原题。支持图片或 PDF，Word 请先转 PDF。</p><label class="button secondary" for="original-input">选择原题图片或 PDF</label><input id="original-input" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.mpo,.heic,.heif,image/heic,image/heif,image/heic-sequence,image/heif-sequence,.pdf,application/pdf" multiple class="visually-hidden"><div id="original-list"></div><p class="fine">每个文件20MB以内，PDF 按内部页码展开；原题合计最多10页。选好后，在下方为每张作业指定对应原题页。只会提交指定页，费用计入该作业图。</p></details><div id="material-mapping" hidden></div><div class="upload-footer"><div class="upload-submit-summary" role="status" aria-live="polite"><strong id="upload-submit-title">等待选择照片</strong><span id="upload-submit-detail">先选择学生和作业照片，再提交批改。</span></div><button id="submit-upload" class="button primary" type="submit">提交批改 →</button><p class="fine upload-privacy">提交后照片和指定原题页将发送 DeepSeek 处理，可能包含姓名等信息；建议事先遮挡无关信息。合计最多100MB。</p></div><div id="upload-progress" class="notice" role="status" hidden></div><progress id="upload-meter" max="100" value="0" aria-label="照片上传进度" hidden></progress><p id="upload-lock-notice" class="notice" role="status" hidden></p><div class="upload-status-actions"><button id="upload-cancel" type="button" class="button secondary" hidden>取消上传</button><button id="upload-check" type="button" class="button secondary" hidden>检查提交结果</button><button id="upload-release" type="button" class="text-button error-text" hidden>放弃这次重试，重新编辑</button></div></div>
+          <div class="panel upload-details-panel"><div class="panel-title"><span class="step">01</span><h2>作业信息</h2></div><label for="student-select">学生</label><div class="input-row"><select id="student-select" required><option value="">请选择学生</option></select><button type="button" class="button secondary" id="add-student">＋ 新建</button></div><div class="field"><label for="assignment-day">作业日期</label><input type="date" id="assignment-day" required></div></div>
+          <div class="panel upload-photos-panel"><div class="panel-title"><span class="step">02</span><h2>作业照片</h2></div><div class="upload-pick-actions"><label class="button primary" role="button" tabindex="0" for="camera-input"><span aria-hidden="true">◉</span> 拍照上传</label><label class="button secondary" role="button" tabindex="0" for="photo-input">从相册选择</label></div><input id="camera-input" type="file" accept="image/*" capture="environment" class="visually-hidden"><label class="dropzone" id="dropzone" for="photo-input"><span class="upload-symbol" aria-hidden="true">＋</span><strong>添加作业照片</strong><span>支持多选 · JPG / PNG / WebP / HEIC</span><small>每张 20MB 以内，最多 10 张</small></label><input id="photo-input" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.mpo,.heic,.heif,image/heic,image/heif,image/heic-sequence,image/heif-sequence" multiple class="visually-hidden"><div id="photo-list" class="photo-grid"></div><p id="photo-count" class="fine" hidden></p><p class="fine upload-tip">最多 10 张（支持 JPG / PNG / HEIC），正式提交时才调用 AI。</p><details class="upload-advanced"><summary>附加资料（参考答案 / 空白原题，选填）</summary><div id="upload-paper-select-wrap" class="field" hidden><label for="upload-paper-select">从已解析试卷一键导入参考答案</label><select id="upload-paper-select"><option value="">不关联试卷</option></select></div><div class="upload-advanced-reference"><label for="reference">参考答案及评分要求（选填）</label><textarea aria-label="参考答案与评分要求（选填）" id="reference" rows="4" maxlength="6000" placeholder="统一作业可补充参考答案或评分要求。"></textarea></div><div class="original-upload" id="original-section"><h3>空白原题（选填）</h3><p class="fine">有涂改遮挡时可补充同版空白图片或 PDF（最多 10 页），选好后在下方面板指定对应页。</p><label class="button secondary" for="original-input">选择原题图片或 PDF</label><input id="original-input" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.mpo,.heic,.heif,image/heic,image/heif,image/heic-sequence,image/heif-sequence,.pdf,application/pdf" multiple class="visually-hidden"><div id="original-list"></div></div><div id="material-mapping" hidden></div></details><div class="upload-footer"><div class="upload-submit-summary" role="status" aria-live="polite"><strong id="upload-submit-title">等待选择照片</strong><span id="upload-submit-detail">先选择学生和作业照片，再提交批改。</span></div><button id="submit-upload" class="button primary" type="submit">提交批改 <span aria-hidden="true">→</span></button><p class="fine upload-privacy">照片将发往已配置的 AI 模型处理，建议先遮挡无关姓名（合计 ≤100MB）。</p></div><div id="upload-progress" class="notice" role="status" hidden></div><progress id="upload-meter" max="100" value="0" aria-label="照片上传进度" hidden></progress><p id="upload-lock-notice" class="notice" role="status" hidden></p><div class="upload-status-actions"><button id="upload-cancel" type="button" class="button secondary" hidden>取消上传</button><button id="upload-check" type="button" class="button secondary" hidden>检查提交结果</button><button id="upload-release" type="button" class="text-button error-text" hidden>放弃重试，重新编辑</button></div></div>
         </form>
       </section>
       <section id="students-view" class="view" hidden>
-        <div class="page-heading"><div><p class="eyebrow">每个孩子，都有自己的节奏</p><h1>学生档案</h1><p class="muted">仅老师确认过的作业，才会进入评语的历史参考。</p></div><button class="button primary" id="add-student-page">＋ 新建学生</button></div>
+        <div class="page-heading"><div><p class="eyebrow">每个孩子，都有自己的节奏</p><h1>学生档案</h1><p class="muted">仅老师确认过的作业，才会进入评语的历史参考。</p></div><button type="button" class="button primary" id="add-student-page">＋ 新建学生</button></div>
+        <details id="class-analytics-panel" class="panel class-analytics-disclosure">
+          <summary><span>班级共性错题讲评</span><span class="fine">零 AI 汇总 · 按日期与年级统计</span></summary>
+          <div id="class-analytics-root" class="class-analytics-body"></div>
+        </details>
         <div id="students-list" class="job-grid"></div><div id="student-history" hidden></div>
       </section>
       <section id="review-view" class="view review-view" hidden></section>
+      <section id="papers-view" class="view paper-workbench" hidden></section>
       <section id="account-view" class="view" hidden>
         <div class="page-heading"><div><p class="eyebrow">你的独立工作台</p><h1>账号设置</h1><p id="account-identity" class="muted"></p></div></div>
         <p id="password-required" class="notice" role="status" hidden>首次登录或密码已被重置，请先修改密码，再进入工作台。</p>
-        <div class="account-grid">
-          <form id="password-form" class="panel"><h2>修改密码</h2><label for="old-password">当前密码</label><input id="old-password" type="password" autocomplete="current-password" maxlength="256" required><label for="new-password">新密码</label><input id="new-password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required><label for="confirm-password">再次输入新密码</label><input id="confirm-password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required><p class="fine">至少10个字符。修改后所有设备需重新登录。</p><button class="button primary" type="submit">保存新密码</button><p id="password-error" class="error-text" role="alert"></p></form>
-          <div class="panel"><h2>登录与用量</h2><p>同一个账号可以在电脑和手机上使用。</p><button id="logout-all" type="button" class="button secondary">退出所有设备</button><div id="account-usage" class="account-usage"></div><p class="fine">用量包含已删除作业的调用记录。超时或中断可能产生未记录费用，实际扣款以模型服务商账单为准。</p></div>
-        </div>
-        <div id="admin-panel" hidden>
-          <div class="section-heading"><h2>老师账号管理</h2></div><p class="muted">管理员可管理账号和查看用量；每位老师的学生与作业独立。</p>
-          <form id="create-user-form" class="panel account-create"><div><label for="teacher-username">账号</label><input id="teacher-username" pattern="[a-z0-9][a-z0-9_.\-]{2,31}" minlength="3" maxlength="32" required autocapitalize="none" spellcheck="false" placeholder="3–32位小写字母、数字、点、横线或下划线"></div><div><label for="teacher-name">老师名称</label><input id="teacher-name" maxlength="40" required></div><div><label for="teacher-password">临时密码</label><input id="teacher-password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></div><button class="button primary" type="submit">创建老师账号</button><p id="create-user-error" class="error-text" role="alert"></p></form>
-          <div id="users-list" class="job-grid"></div>
+        <div class="account-stack">
+          <div id="admin-api-entry" class="panel api-config-entry" hidden>
+            <div class="api-config-entry-text">
+              <h2>模型与 API 配置</h2>
+              <p id="admin-api-summary" class="muted">支持 Gemini、OpenAI 兼容接口与 DeepSeek，保存后即时生效。</p>
+            </div>
+            <a class="button primary" href="#api-config">去配置 →</a>
+          </div>
+          <div class="panel account-usage-panel">
+            <h2>账号与用量</h2>
+            <div id="account-usage" class="account-usage"></div>
+            <p class="fine">统计含已删除作业记录，实际扣款以服务商账单为准。</p>
+            <div class="account-session-actions">
+              <button id="account-logout" type="button" class="button secondary">退出登录</button>
+              <button id="logout-all" type="button" class="text-button">退出所有设备</button>
+            </div>
+          </div>
+          <details id="password-panel" class="panel account-disclosure">
+            <summary>修改登录密码</summary>
+            <form id="password-form"><label for="old-password">当前密码</label><input id="old-password" name="old_password" type="password" autocomplete="current-password" maxlength="256" required enterkeyhint="next"><label for="new-password">新密码</label><input id="new-password" name="new_password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required enterkeyhint="next"><label for="confirm-password">再次输入新密码</label><input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required enterkeyhint="done"><p class="fine">至少 10 个字符，修改后所有设备需重新登录。</p><button class="button primary" type="submit">保存新密码</button><p id="password-error" class="error-text" role="alert"></p></form>
+          </details>
+          <div id="admin-panel" hidden>
+            <div class="section-heading"><h2>老师账号管理</h2></div>
+            <details id="create-user-panel" class="panel account-disclosure">
+              <summary>＋ 新建老师账号</summary>
+              <form id="create-user-form" class="account-create"><div><label for="teacher-username">账号</label><input id="teacher-username" name="username" pattern="[a-z0-9][a-z0-9_.\-]{2,31}" minlength="3" maxlength="32" required autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="3–32位小写字母或数字"></div><div><label for="teacher-name">老师名称</label><input id="teacher-name" name="display_name" maxlength="40" required enterkeyhint="next"></div><div><label for="teacher-password">临时密码</label><input id="teacher-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required enterkeyhint="done"></div><button class="button primary" type="submit">创建账号</button><p id="create-user-error" class="error-text" role="alert"></p></form>
+            </details>
+            <div id="users-list" class="job-grid"></div>
+          </div>
         </div>
       </section>
-      <footer class="page-footer">作业小笺 <span>·</span> 批改有依据，反馈有温度</footer>
+      <section id="api-config-view" class="view" hidden>
+        <a class="back-link" href="#account">← 返回账号设置</a>
+        <div class="page-heading api-config-heading">
+          <div>
+            <p class="eyebrow">管理员系统设置</p>
+            <h1>模型与 API 配置</h1>
+          </div>
+          <span id="api-config-status" class="badge">未读取</span>
+        </div>
+        <form id="api-config-form" class="panel api-config-card">
+          <div class="api-config-section">
+            <p class="field-label" id="api-provider-label">服务商</p>
+            <div class="api-provider-tabs" role="group" aria-labelledby="api-provider-label">
+              <button type="button" class="api-provider-tab" data-api-provider="gemini" aria-pressed="false">Gemini</button>
+              <button type="button" class="api-provider-tab" data-api-provider="openai" aria-pressed="false">OpenAI 兼容</button>
+              <button type="button" class="api-provider-tab" data-api-provider="deepseek" aria-pressed="false">DeepSeek</button>
+            </div>
+            <p id="api-provider-hint" class="fine api-provider-hint"></p>
+          </div>
+
+          <div class="field">
+            <label for="api-key-input">API 密钥</label>
+            <input id="api-key-input" type="password" autocomplete="off" maxlength="500" placeholder="输入或更新 API 密钥">
+            <div class="api-key-meta">
+              <p id="api-key-hint" class="fine"></p>
+              <button id="api-clear-key" type="button" class="text-button error-text" hidden>清空密钥</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="api-model-input">模型名称</label>
+            <div class="input-row api-model-row">
+              <input id="api-model-input" maxlength="160" required placeholder="例如：gemini-2.5-flash" autocapitalize="none" spellcheck="false">
+              <button id="api-fetch-models" type="button" class="button secondary">获取列表</button>
+            </div>
+          </div>
+          <div id="api-model-select-wrap" class="field" hidden>
+            <label for="api-model-select">从在线列表选择</label>
+            <select id="api-model-select"></select>
+          </div>
+
+          <details id="api-advanced-settings" class="api-advanced-details">
+            <summary>高级设置（接口地址 / 思考强度 / 单价）</summary>
+            <div class="api-advanced-body">
+              <div class="field">
+                <label for="api-base-url">接口基础地址（Base URL）</label>
+                <input id="api-base-url" type="url" maxlength="300" required placeholder="https://generativelanguage.googleapis.com/v1beta" autocapitalize="none" spellcheck="false">
+                <p id="api-endpoint-preview" class="fine api-endpoint-preview"></p>
+              </div>
+              <div class="api-thinking-grid">
+                <div>
+                  <label for="api-grading-thinking">日常批改思考强度</label>
+                  <select id="api-grading-thinking">
+                    <option value="auto">默认（自动）</option>
+                    <option value="off">关闭</option>
+                    <option value="minimal">极简（minimal）</option>
+                    <option value="low" selected>低（low · 推荐）</option>
+                    <option value="medium">中（medium）</option>
+                    <option value="high">高（high）</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="api-paper-thinking">试卷解题思考强度</label>
+                  <select id="api-paper-thinking">
+                    <option value="auto">默认（自动）</option>
+                    <option value="off">关闭</option>
+                    <option value="minimal">极简（minimal）</option>
+                    <option value="low">低（low）</option>
+                    <option value="medium">中（medium）</option>
+                    <option value="high" selected>高（high · 推荐）</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="api-feedback-thinking">家长回复思考强度</label>
+                  <select id="api-feedback-thinking">
+                    <option value="auto">默认（自动）</option>
+                    <option value="off" selected>关闭（推荐）</option>
+                    <option value="minimal">极简（minimal）</option>
+                    <option value="low">低（low）</option>
+                    <option value="medium">中（medium）</option>
+                    <option value="high">高（high）</option>
+                  </select>
+                </div>
+              </div>
+              <p id="api-thinking-hint" class="fine api-thinking-hint"></p>
+              <div class="api-pricing-section">
+                <p class="field-label">自定义估算单价（每百万 Token，选填）</p>
+                <div class="api-pricing-grid">
+                  <div>
+                    <label for="api-price-currency">币种</label>
+                    <select id="api-price-currency">
+                      <option value="USD">USD（美元）</option>
+                      <option value="CNY">CNY（人民币）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="api-price-miss">输入未命中</label>
+                    <input id="api-price-miss" type="number" step="any" min="0" placeholder="0.30">
+                  </div>
+                  <div>
+                    <label for="api-price-hit">缓存命中</label>
+                    <input id="api-price-hit" type="number" step="any" min="0" placeholder="0.075">
+                  </div>
+                  <div>
+                    <label for="api-price-output">输出单价</label>
+                    <input id="api-price-output" type="number" step="any" min="0" placeholder="2.50">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div class="api-config-footer">
+            <label class="api-vision-check" for="api-test-vision">
+              <input id="api-test-vision" type="checkbox" checked>
+              <span>测试时顺带验证识图（1 次极小请求，不计入作业用量）</span>
+            </label>
+            <div id="api-test-result" class="notice" role="status" hidden></div>
+            <p id="api-config-error" class="error-text" role="alert"></p>
+            <div class="api-config-buttons">
+              <button id="api-test-btn" type="button" class="button secondary">测试连接</button>
+              <button id="api-save-btn" type="submit" class="button primary">保存配置</button>
+            </div>
+          </div>
+        </form>
+      </section>
+      <footer class="page-footer">作业小笺 <span aria-hidden="true">·</span> 批改有依据，反馈有温度</footer>
     </main>
-    <nav class="bottom-nav" aria-label="手机主导航"><a href="#queue" data-nav="queue"><span>▦</span>待办</a><a href="#upload" data-nav="upload"><span>＋</span>导入</a><a href="#students" data-nav="students"><span>◉</span>学生</a><a href="#account" data-nav="account"><span>⚙</span>账号</a></nav>
+    <nav class="bottom-nav" aria-label="手机主导航"><a href="#queue" data-nav="queue"><span aria-hidden="true">▦</span>待办</a><a href="#upload" data-nav="upload"><span aria-hidden="true">＋</span>导入</a><a href="#papers" data-nav="papers"><span aria-hidden="true">▤</span>试卷</a><a href="#students" data-nav="students"><span aria-hidden="true">◉</span>学生</a><a href="#account" data-nav="account"><span aria-hidden="true">⚙</span>账号</a></nav>
   </div>
-  <dialog id="student-dialog" aria-labelledby="student-dialog-title"><form id="student-form"><div class="dialog-heading"><h2 id="student-dialog-title">新建学生</h2><button type="button" class="icon-button" data-close="student-dialog" aria-label="关闭">×</button></div><label for="student-name">姓名或昵称</label><input id="student-name" maxlength="40" required placeholder="例如：小宇"><div class="field"><label for="student-grade">年级</label><select id="student-grade"><option>一年级</option><option>二年级</option><option>三年级</option><option>四年级</option><option>五年级</option><option>六年级</option></select></div><button class="button primary full-width" type="submit">保存学生</button></form></dialog>
-  <dialog id="reset-password-dialog" aria-labelledby="reset-password-title"><form id="reset-password-form"><div class="dialog-heading"><h2 id="reset-password-title">重置老师密码</h2><button type="button" class="icon-button" data-close="reset-password-dialog" aria-label="关闭">×</button></div><p id="reset-password-name"></p><label for="reset-password">新临时密码</label><input id="reset-password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required><p class="fine">该老师所有设备会退出，重新登录后必须修改临时密码。</p><p id="reset-password-error" class="error-text" role="alert"></p><button class="button primary" type="submit">重置密码</button></form></dialog>
+  <dialog id="student-dialog" aria-labelledby="student-dialog-title"><form id="student-form"><div class="dialog-heading"><h2 id="student-dialog-title">新建学生</h2><button type="button" class="icon-button" data-close="student-dialog" aria-label="关闭">×</button></div><label for="student-name">姓名或昵称</label><input id="student-name" name="name" maxlength="40" required enterkeyhint="next" placeholder="例如：小宇"><div class="field"><label for="student-grade">年级</label><select id="student-grade" name="grade"><option>一年级</option><option>二年级</option><option>三年级</option><option>四年级</option><option>五年级</option><option>六年级</option></select></div><p id="student-error" class="error-text" role="alert" data-dialog-status></p><button class="button primary full-width" type="submit">保存学生</button></form></dialog>
+  <dialog id="reset-password-dialog" aria-labelledby="reset-password-title"><form id="reset-password-form"><div class="dialog-heading"><h2 id="reset-password-title">重置老师密码</h2><button type="button" class="icon-button" data-close="reset-password-dialog" aria-label="关闭">×</button></div><p id="reset-password-name"></p><label for="reset-password">新临时密码</label><input id="reset-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required enterkeyhint="done"><p class="fine">该老师所有设备会退出，重新登录后必须修改临时密码。</p><p id="reset-password-error" class="error-text" role="alert" data-dialog-status></p><button class="button primary" type="submit">重置密码</button></form></dialog>
   <dialog id="image-dialog" class="image-dialog" aria-labelledby="image-title">
     <div class="dialog-heading"><h2 id="image-title">查看作业原图</h2><button type="button" class="icon-button" data-close="image-dialog" aria-label="关闭">×</button></div>
     <div class="image-tools">
-      <button type="button" class="button secondary" id="zoom-out" aria-label="缩小图片">−</button>
-      <button type="button" class="button secondary" id="zoom-in" aria-label="放大图片">＋</button>
+      <div class="image-zoom-group" role="group" aria-label="缩放图片">
+        <button type="button" class="button secondary" id="zoom-out" aria-label="缩小图片">−</button>
+        <button type="button" class="button secondary" id="zoom-in" aria-label="放大图片">＋</button>
+      </div>
+      <button type="button" class="button secondary" id="red-pen-toggle" aria-pressed="false">红笔</button>
       <button type="button" class="button secondary" id="crop-toggle">框选</button>
-      <details class="image-more"><summary>更多</summary><div class="image-more-menu"><button type="button" class="button secondary" id="page-locate">重新定位本页（1次 API）</button><a class="button secondary" id="download-original" download>下载原文件</a></div></details>
+      <button type="button" class="text-button" id="red-pen-undo" disabled hidden>撤销</button>
+      <details class="image-more"><summary aria-label="更多原图工具"><span aria-hidden="true">···</span></summary><div class="image-more-menu"><button type="button" class="button secondary" id="page-locate">重新定位本页（1次 API）</button><a class="button secondary" id="download-original" download>下载原文件</a></div></details>
     </div>
-    <div id="image-reading" hidden><label for="image-question-select">对照题目</label><select id="image-question-select"></select></div>
-    <details id="image-text-details"><summary>对照文字</summary><div class="image-text-body"><p id="image-question-text"></p><p id="crop-help" class="fine">用缩放按钮查看细节。框选时请包含完整题干与作答。</p></div></details>
-    <div id="image-scroll"><div id="image-stage"><img id="full-image" alt="作业照片"><div id="question-regions"></div><canvas id="crop-canvas" hidden></canvas></div></div>
+    <div class="image-question-bar">
+      <div id="image-page-wrap" hidden><label for="image-page-select" class="visually-hidden">作业页码</label><select id="image-page-select" aria-label="作业页码"></select></div>
+      <div id="image-reading" hidden><label for="image-question-select" class="visually-hidden">对照题目</label><select id="image-question-select" aria-label="对照题目"></select></div>
+      <details id="image-text-details"><summary>对照文字</summary><div class="image-text-body"><p id="image-question-text"></p><p id="crop-help" class="fine">缩放查看细节；框选时请包含完整题干与作答。</p></div></details>
+    </div>
+    <div id="image-scroll"><div id="image-stage"><img id="full-image" alt="作业照片"><div id="question-regions"></div><canvas id="crop-canvas" hidden></canvas><canvas id="red-pen-canvas" hidden></canvas></div></div>
+    <div id="image-step-review" class="image-step-review"></div>
+    <div id="red-pen-actions" class="red-pen-actions"><span class="fine" id="red-pen-status" role="status" hidden></span><button type="button" class="button secondary" id="red-pen-save" hidden>保存批注</button><button type="button" class="button primary" id="red-pen-export">导出批注图</button></div>
+    <p id="image-status" class="fine image-status" role="status" aria-live="polite" data-dialog-status hidden></p>
     <div class="dialog-actions"><button type="button" id="location-submit" class="button secondary" hidden>保存位置（免费）</button><button type="button" id="crop-submit" class="button primary" hidden>重识别（1次 API）</button></div>
   </dialog>
-  <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-title"><div class="dialog-heading"><h2 id="preview-title">上传照片预览</h2><button type="button" class="icon-button" data-close="preview-dialog" aria-label="关闭">×</button></div><div class="preview-image-scroll"><img id="preview-image" alt="待上传的照片"></div></dialog>
-  <dialog id="question-dialog" aria-labelledby="question-dialog-title"><form id="question-form"><div class="dialog-heading"><h2 id="question-dialog-title">补充遗漏题目</h2><button type="button" class="icon-button" data-close="question-dialog" aria-label="关闭">×</button></div><label for="question-page">所在作业页</label><select id="question-page" required><option value="">请选择作业页</option></select><div class="field"><label for="question-number">题号</label><input id="question-number" maxlength="40" required placeholder="例如：2（4）"></div><p class="fine question-form-help">添加后，在题目卡中填写原题、实际作答和判定。</p><button type="submit" class="button primary full-width">添加题目</button></form></dialog>
-  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="preview-dialog" class="preview-dialog" closedby="any" aria-labelledby="preview-title"><div class="dialog-heading"><h2 id="preview-title">上传照片预览</h2><button type="button" class="icon-button" data-close="preview-dialog" aria-label="关闭">×</button></div><div class="preview-image-scroll"><img id="preview-image" alt="待上传的照片"></div><div id="red-export-actions" class="red-export-actions" hidden><p id="red-export-notice" class="fine" role="status">确认圈注位置后下载；手机也可长按图片保存。</p><a id="red-export-download" class="button primary" download>下载图片</a><button type="button" id="red-export-share" class="button secondary">保存或分享</button></div></dialog>
+  <dialog id="question-dialog" aria-labelledby="question-dialog-title"><form id="question-form"><div class="dialog-heading"><h2 id="question-dialog-title">补充遗漏题目</h2><button type="button" class="icon-button" data-close="question-dialog" aria-label="关闭">×</button></div><label for="question-page">所在作业页</label><select id="question-page" name="page" required><option value="">请选择作业页</option></select><div class="field"><label for="question-number">题号</label><input id="question-number" name="number" maxlength="40" required enterkeyhint="done" placeholder="例如：2（4）"></div><p class="fine question-form-help">添加后，在题目卡中填写原题、实际作答和判定。</p><p id="question-error" class="error-text" role="alert" data-dialog-status></p><button type="submit" class="button primary full-width">添加题目</button></form></dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+    <form method="dialog">
+      <div class="dialog-heading">
+        <h2 id="confirm-dialog-title">请确认</h2>
+        <button type="submit" value="cancel" class="icon-button" aria-label="关闭">×</button>
+      </div>
+      <p id="confirm-dialog-message"></p>
+      <div class="confirm-dialog-actions">
+        <button type="submit" value="cancel" class="button secondary" id="confirm-dialog-cancel" autofocus>取消</button>
+        <button type="submit" value="confirm" class="button primary" id="confirm-dialog-ok">确认</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" popover="manual" hidden></div>
 </body>
 </html>

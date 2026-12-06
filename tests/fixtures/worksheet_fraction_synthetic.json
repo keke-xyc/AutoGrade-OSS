@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "fixture_id": "synthetic-fractions-v1",
+  "questions": [
+    {
+      "number": "19(1)",
+      "expression": "1/9+2/9",
+      "expected_answer": "1/3",
+      "student_status": "correct",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "19(2)",
+      "expression": "2/7+3/7",
+      "expected_answer": "5/7",
+      "student_status": "incorrect",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "19(3)",
+      "expression": "1/5+2/5",
+      "expected_answer": "3/5",
+      "student_status": "correct",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "19(4)",
+      "expression": "1/7+1/7",
+      "expected_answer": "2/7",
+      "student_status": "incorrect",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "19(5)",
+      "expression": "5/9-1/9",
+      "expected_answer": "4/9",
+      "student_status": "correct",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "19(6)",
+      "expression": "1/8+1/8",
+      "expected_answer": "1/4",
+      "student_status": "incorrect",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "20(1)",
+      "expression": "5/6-1/6",
+      "expected_answer": "2/3",
+      "student_status": "correct",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "20(2)",
+      "expression": "2/5+2/5",
+      "expected_answer": "4/5",
+      "student_status": "correct",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "21(1)",
+      "expression": "(3/5)÷(1/2)",
+      "expected_answer": "6/5",
+      "student_status": "review_required",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "21(2)",
+      "expression": "1/3+1/3",
+      "expected_answer": "2/3",
+      "student_status": "review_required",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "20(3)",
+      "expression": "3/7+1/7",
+      "expected_answer": "4/7",
+      "student_status": "incorrect",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "20(4)",
+      "expression": "7/8-1/8",
+      "expected_answer": "3/4",
+      "student_status": "blank",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "22",
+      "expression": "3/4-1/4",
+      "expected_answer": "1/2",
+      "student_status": "correct",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "23",
+      "expression": "2/3+2/3",
+      "expected_answer": "4/3",
+      "student_status": "correct",
+      "notes": "合成验收用例"
+    },
+    {
+      "number": "附加题",
+      "expression": "1/6+1/6",
+      "expected_answer": "1/3",
+      "student_status": "correct",
+      "notes": "合成验收用例"
+    }
+  ]
+}

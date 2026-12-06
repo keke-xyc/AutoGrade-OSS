@@ -1,0 +1,131 @@
+.math-diagram{margin:16px 0;border-top:1px solid var(--line);padding-top:8px;min-width:0}
+.math-diagram>summary{color:var(--green);font-weight:600;cursor:pointer;min-height:44px;padding:11px 0}
+.math-diagram [data-diagram-content]{display:grid;gap:12px;min-width:0}
+.diagram-report{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere;font-size:15px;line-height:1.75}
+.diagram-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.diagram-report h3{font-size:17px;line-height:1.45;margin:0}
+.diagram-kind-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;color:var(--green);background:var(--light);white-space:nowrap}
+.diagram-idea{padding:11px 14px;border-left:3px solid var(--green);border-radius:8px;background:color-mix(in oklab,var(--light) 65%,var(--paper));display:grid;gap:4px}
+.diagram-idea strong{font-size:13px;color:var(--green)}
+.diagram-relations{display:grid;gap:6px}
+.diagram-relations>span{font-size:12px;font-weight:600;color:var(--muted)}
+.diagram-relations ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.diagram-relations li{padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:14px}
+.diagram-verified-badge{display:inline-flex;align-items:center;gap:6px;margin:0;padding:6px 10px;border-radius:8px;background:color-mix(in oklab,var(--light) 85%,var(--paper));color:var(--green);font-size:13px;font-weight:600;width:fit-content;max-width:100%}
+.diagram-conditions summary{cursor:pointer;color:var(--muted);min-height:44px;padding:9px 0;font-size:14px}
+.diagram-conditions ul{padding-left:24px;margin:4px 0}
+.diagram-report figure{margin:0;min-width:0}
+.diagram-figure{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.diagram-report figcaption{font-size:13px;line-height:1.65;color:var(--muted);overflow-wrap:anywhere;margin-top:6px}
+.diagram-report svg{display:block;width:100%;height:auto;max-height:380px;margin:4px 0;overflow:visible}
+.diagram-report svg text{fill:var(--ink);font-family:inherit}
+
+/* Legacy templates */
+.diagram-fill{fill:color-mix(in oklab,var(--green) 32%,var(--paper))}
+.diagram-fill-second{fill:color-mix(in oklab,var(--amber) 35%,var(--paper))}
+.diagram-empty{fill:var(--line)}
+.diagram-line,.diagram-outline,.diagram-auxiliary{stroke:var(--ink);stroke-width:1.5;fill:none;stroke-linejoin:round}
+.diagram-auxiliary{stroke-dasharray:5 4;stroke:var(--green)}
+.diagram-fractions>div{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;gap:12px}
+.diagram-fractions>div>svg{min-width:0}
+
+/* General primitives: tape_diagram, motion_diagram, number_line */
+.diagram-bar-label{font-size:14px;font-weight:600;fill:var(--ink)}
+.diagram-guide{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:4 4;opacity:.65}
+.diagram-guide-text{font-size:11px;fill:var(--muted)}
+.diagram-seg rect{stroke-width:1.6}
+.diagram-seg text{font-weight:600;fill:var(--ink)}
+.diagram-seg-known rect{fill:color-mix(in oklab,var(--green) 18%,var(--paper));stroke:var(--green)}
+.diagram-seg-target rect{fill:color-mix(in oklab,var(--amber) 24%,var(--paper));stroke:var(--amber);stroke-width:2.2}
+.diagram-seg-target text{fill:var(--amber);font-weight:700}
+.diagram-seg-extra rect{fill:color-mix(in oklab,var(--green) 10%,var(--paper));stroke:var(--green);stroke-dasharray:5 3}
+.diagram-seg-missing rect{fill:var(--bg);stroke:var(--muted);stroke-dasharray:5 3}
+.diagram-seg-neutral rect{fill:var(--bg);stroke:var(--control-border)}
+.diagram-brace path{fill:none;stroke:var(--ink);stroke-width:1.4;stroke-linecap:round}
+.diagram-brace text{font-size:13px;font-weight:600;fill:var(--ink)}
+.diagram-brace-target path{stroke:var(--amber);stroke-width:1.8}
+.diagram-brace-target text{fill:var(--amber)}
+.diagram-brace-known path{stroke:var(--green)}
+.diagram-brace-known text{fill:var(--green)}
+.diagram-brace-note path{stroke:var(--muted)}
+.diagram-brace-note text{fill:var(--muted)}
+
+.diagram-axis{stroke:var(--ink);stroke-width:2;fill:none}
+.diagram-marker-known{fill:var(--green)}
+.diagram-marker-target{fill:var(--amber)}
+.diagram-marker-extra{fill:var(--ink)}
+.diagram-track line{stroke-width:2.4;fill:none}
+.diagram-track text{font-size:12.5px;font-weight:600}
+.diagram-track-known line{stroke:var(--green)}
+.diagram-track-known text{fill:var(--green)}
+.diagram-track-target line{stroke:var(--amber)}
+.diagram-track-target text{fill:var(--amber)}
+.diagram-track-extra line{stroke:var(--ink);stroke-dasharray:6 3}
+.diagram-point circle{fill:var(--paper);stroke:var(--ink);stroke-width:2}
+.diagram-point-emphasis circle{fill:var(--amber);stroke:var(--amber)}
+.diagram-point text{font-size:13px;font-weight:600;fill:var(--ink)}
+.diagram-point-emphasis text{fill:var(--amber)}
+
+.diagram-tick line{stroke:var(--ink);stroke-width:1.8}
+.diagram-tick circle{fill:var(--amber);stroke:var(--paper);stroke-width:1.5}
+.diagram-tick text{font-size:12.5px;fill:var(--ink)}
+.diagram-tick-emphasis text{font-weight:700;fill:var(--amber)}
+.diagram-jump path{fill:none;stroke-width:2}
+.diagram-jump text{font-size:12.5px;font-weight:600}
+.diagram-jump-known path{stroke:var(--green)}
+.diagram-jump-known text{fill:var(--green)}
+.diagram-jump-target path{stroke:var(--amber)}
+.diagram-jump-target text{fill:var(--amber)}
+.diagram-jump-extra path{stroke:var(--muted);stroke-dasharray:5 3}
+.diagram-span rect{fill:color-mix(in oklab,var(--amber) 24%,var(--paper));stroke:none}
+.diagram-span-known rect{fill:color-mix(in oklab,var(--green) 22%,var(--paper))}
+.diagram-span path{fill:none;stroke:var(--amber);stroke-width:1.6}
+.diagram-span text{font-size:13px;font-weight:600;fill:var(--amber)}
+.diagram-span-known path{stroke:var(--green)}
+.diagram-span-known text{fill:var(--green)}
+
+/* Step-focus highlight & dim states */
+.diagram-el-dim{opacity:.28}
+.diagram-el-active rect,.diagram-el-active line,.diagram-el-active path{stroke-width:2.8}
+.diagram-row-active{outline:2px solid var(--green);outline-offset:-2px}
+.diagram-row-muted{color:var(--muted)}
+.diagram-row-tag{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:600;color:var(--green);background:var(--light);white-space:nowrap}
+
+.diagram-answer{display:flex;align-items:center;gap:16px;padding:14px 16px;border-radius:10px;background:var(--light);flex-wrap:wrap}
+.diagram-answer>span{font-size:13px;color:var(--muted)}
+.diagram-answer strong{font-size:20px;font-weight:600;color:var(--green)}
+.diagram-steps{margin:0;padding-left:24px;display:grid;gap:12px}
+.diagram-steps li{padding-left:2px}
+.diagram-steps .text-button{font-weight:600;min-height:44px;padding:8px 2px}
+.diagram-steps [aria-pressed=true]{text-decoration:underline;text-underline-offset:5px;color:var(--amber)}
+.diagram-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.diagram-actions .button,.diagram-actions .text-button{min-height:44px;white-space:normal}
+.diagram-kind-select{display:inline-flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--muted);flex:1 1 200px;min-width:0}
+.diagram-kind-select>span{white-space:nowrap}
+.diagram-kind-select select{min-height:44px;min-width:0;flex:1}
+
+/* Responsive semantic table wrapper */
+.diagram-table-wrap{overflow-x:auto;max-inline-size:100%;-webkit-overflow-scrolling:touch;border-radius:8px}
+.diagram-table-wrap:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.diagram-table{width:100%;border-collapse:collapse;font-size:14px;margin-top:4px;min-width:260px}
+.diagram-table caption{text-align:left;font-size:14px;font-weight:600;color:var(--ink);padding:4px 2px 8px}
+.diagram-table th,.diagram-table td{padding:10px 8px;text-align:center;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.diagram-table th{font-weight:600;color:var(--muted);background:var(--bg)}
+.diagram-best{background:color-mix(in oklab,var(--light) 85%,var(--paper));font-weight:600}
+.diagram-best td:first-child{border-left:3px solid var(--green)}
+
+.diagram-export{--paper:#fff;--ink:#263d36;--muted:#657168;--green:#306b52;--light:#eaf2e9;--line:#e5e9e1;--amber:#866020;--bg:#f5f6f2;--control-border:#76867b;position:absolute;left:-10000px;top:0;width:840px;padding:36px;background:var(--paper);color:var(--ink);font:18px/1.7 sans-serif;display:grid;gap:18px}
+.diagram-export .diagram-report{font-size:18px}
+.diagram-export .diagram-report h3{font-size:24px}
+.diagram-export .diagram-report figure{max-width:740px;width:100%;margin:auto}
+.diagram-export .diagram-report svg{max-height:460px}
+.diagram-export .diagram-report figcaption,.diagram-export .diagram-table{font-size:17px}
+.diagram-export .diagram-report .diagram-conditions ul{margin-bottom:12px}
+.diagram-export p:last-child{font-size:14px;color:var(--muted)}
+
+@media(forced-colors:active){
+  .diagram-seg rect,.diagram-brace path,.diagram-axis,.diagram-track line,.diagram-jump path,.diagram-tick line{stroke:CanvasText}
+  .diagram-report svg text{fill:CanvasText}
+  .diagram-el-active rect,.diagram-el-active line,.diagram-el-active path{stroke:Highlight;stroke-width:3}
+  .diagram-row-active{outline:2px solid Highlight}
+}

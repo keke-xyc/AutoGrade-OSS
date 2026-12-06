@@ -2,6 +2,12 @@ services:
   app:
     build: .
     restart: unless-stopped
+    stop_grace_period: 210s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file: .env
     environment:
       DATA_DIR: /app/data
@@ -16,7 +22,8 @@ services:
     image: caddy:2
     restart: unless-stopped
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     environment:
       DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
     ports:

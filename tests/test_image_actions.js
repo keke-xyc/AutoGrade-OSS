@@ -12,7 +12,7 @@ function harness(){
   const node=s=>{if(!nodes.has(s))nodes.set(s,{disabled:false,open:s==='#image-dialog',close(){this.open=false;}});return nodes.get(s);};
   let implementation;
   const context=vm.createContext({state,imageIsOriginal:false,imagePhoto:{id:'photo-A'},imageQuestion:2,cropSelection:{x:.8,y:.9,width:.5,height:.3},busyStates:new Set(['cropping','locating']),
-    $:node,updateReviewActions(){},renderRegions(){},renderReview(){rendered.push(state.job.id);},selectImageQuestion(){},toast:m=>messages.push(m),
+    $:node,updateReviewActions(){},updateReviewJump(){},renderRegions(){},renderReview(){rendered.push(state.job.id);},selectImageQuestion(){},toast:m=>messages.push(m),
     api:async(url,options={})=>{requests.push({url,...options});return implementation(url,options);}});
   for(const name of ['requestContext','contextCurrent','applyJob','needsQuestionReview','imageOperation','focusRegion'])vm.runInContext(code(name),context);
   return {state,node,context,requests,rendered,messages,setAPI:fn=>implementation=fn};
