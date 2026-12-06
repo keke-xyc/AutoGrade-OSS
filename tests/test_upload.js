@@ -28,7 +28,7 @@ function harness() {
   const context=vm.createContext({state,AutoGradeWorkspace,FormData,AbortController,Blob,XMLHttpRequest:OfflineXHR,
     location:{hash:'#upload'},confirm:()=>true,crypto:require('node:crypto').webcrypto,
     URL:{createObjectURL:()=>`blob:offline-${++urlId}`,revokeObjectURL:url=>revoked.push(url)},
-    escapeHTML:value=>String(value).replace(/</g,'&lt;'),$:node,
+    escapeHTML:value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])),$:node,
     $$:selector=>selector.startsWith('#upload-form')?['#student-select','#assignment-day','#reference','#submit-upload'].map(node):[],
     document:{createElement:()=>({width:0,height:0,getContext:()=>({drawImage:(_image,_x,_y,w,h)=>drawn.push([w,h])}),toBlob:callback=>callback(new Blob(['local JPEG']))})},
     createImageBitmap:file=>decode(file),snapshotReview:()=>null,
@@ -84,6 +84,21 @@ async function main() {
   assert.equal(h.context.fileKind({type:'',name:'original.PDF'}),'pdf');
   assert.equal(h.context.fileKind({type:'image/gif',name:'animation.gif'}),'');
   assert.equal(h.context.fileKind({type:'image/svg+xml',name:'vector.svg'}),'');
+  const unsafePreview='https://example.invalid/photo?x="><img src=x onerror=alert(1)>';
+  const safeMarkup=h.context.previewHTML({url:unsafePreview},0);
+  assert.match(safeMarkup,/&quot;&gt;&lt;img/,'特殊字符必须在属性中转义');
+  assert.equal(safeMarkup.includes('<img src=x onerror='),false,'预览链接不得注入额外标签');
+  // PDF原题映射同样来自预览服务，不能直接插入未经转义的图片地址。
+  const mapping=harness();
+  const from=source.indexOf('function renderMapping('),to=source.indexOf('function addOriginals(',from);
+  vm.runInContext(source.slice(from,to),mapping.context);
+  mapping.state.files.push({file:new File(['photo'],'answer.jpg'),source:0,sourcePage:1});
+  mapping.state.originals.push({file:new File(['pdf'],'original.pdf'),pdf:true,pageCount:1,pages:[{preview:unsafePreview}]});
+  mapping.context.renderMapping();
+  const mappingHTML=mapping.node('#material-mapping').innerHTML;
+  assert.match(mappingHTML,/&quot;&gt;&lt;img/,'PDF原题映射必须转义图片属性');
+  assert.equal(mappingHTML.includes('<img src=x onerror='),false);
+
 
   const first={file:new File(['HEIF'],'a.heic')},second={file:new File(['HEIF'],'b.heif')};
   h.state.files.push(first,second);h.context.queuePreview(first);h.context.queuePreview(second);
@@ -184,6 +199,39 @@ async function main() {
   recovery.state.submission={key:'accepted-key'};recovery.setAPI(async()=>({id:'existing-job'}));
   recovery.context.confirm=()=>{throw new Error('accepted job must open without abandoning it');};
   await recovery.context.releaseSubmission();assert.equal(recovery.context.location.hash,'#review/existing-job');
+
+  const multi=harness(),heicItem={file:new File(['HEIF'],'u.heic')};
+  multi.state.user={user_id:'teacher-1'};multi.state.files.push(heicItem);
+  multi.context.queuePreview(heicItem);await drain();
+  assert.equal(multi.pending[0].options.headers['X-User-ID'],'teacher-1','preview must bind active X-User-ID header');
+  multi.pending[0].resolve(response);await drain();
+  const upForm=new FormData();upForm.append('submit_key','user-bound');upForm.append('files',heicItem.file);
+  const upPromise=multi.context.uploadWithProgress(upForm),upReject=assert.rejects(upPromise,/中断/);
+  assert.equal(multi.xhrs[0].headers['X-User-ID'],'teacher-1','upload XHR must bind active X-User-ID header');
+  multi.xhrs[0].abort();await upReject;
+
+  // Unlocking upload form must preserve boundary move disables, unready PDF page select disable, and keep readonly preview buttons enabled.
+  const bounds=harness();
+  const moveLeft={dataset:{movePhoto:'0',direction:'-1'},disabled:true};
+  const moveRight={dataset:{movePhoto:'1',direction:'1'},disabled:true};
+  const moveInner={dataset:{movePhoto:'0',direction:'1'},disabled:true};
+  const previewBtn={dataset:{viewPhoto:'0'},disabled:false};
+  const pdfSelect={dataset:{sourcePage:'0'},disabled:true};
+  bounds.state.files=[{file:new File(['1'],'1.jpg'),source:0,sourcePage:1},{file:new File(['2'],'2.jpg'),source:null,sourcePage:1}];
+  bounds.state.originals=[{file:new File(['p'],'o.pdf'),pdf:true,pageCount:0}];
+  bounds.context.$$=selector=>selector.startsWith('#upload-form')?[moveLeft,moveRight,moveInner,previewBtn,pdfSelect]:[];
+  bounds.state.submission={key:'locked-key'};
+  bounds.context.updateUploadState();
+  assert.equal(moveInner.disabled,true,'locked upload disables reorder');
+  assert.equal(previewBtn.disabled,false,'readonly preview stays enabled while locked');
+  bounds.context.applyLinkedPaper({id:'p1',title:'测试卷',questions:[{state:'ready',number:'1',question:'1+1',expected_answer:'2'}]},false);
+  assert.equal(bounds.node('#reference').value,'','locked upload must block paper bridge from mutating reference');
+  bounds.state.submission=null;
+  bounds.context.updateUploadState();
+  assert.equal(moveLeft.disabled,true,'unlocking must keep first photo move-left disabled');
+  assert.equal(moveRight.disabled,true,'unlocking must keep last photo move-right disabled');
+  assert.equal(moveInner.disabled,false,'unlocking restores valid inner reorder');
+  assert.equal(pdfSelect.disabled,true,'unlocking must keep unready PDF page select disabled');
 
   console.log('Local/HEIC/PDF previews, authentication, deadlines, XHR cancellation and idempotent submission lookup: OK');
 }

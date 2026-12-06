@@ -1,11 +1,23 @@
 /* MathLive is local and pinned; textareas remain the saved source of truth. */
 (() => {
+  let loading;
+  function load() {
+    if(!loading)loading=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');script.src=document.querySelector?.('meta[name="mathlive-src"]')?.content||'/static/vendor/mathlive/mathlive.min.js';
+      script.onload=resolve;script.onerror=()=>{script.remove();loading=null;reject(new Error('formula editor unavailable'));};
+      document.head.append(script);
+    });
+    return loading;
+  }
+  function editable(wrapper) {
+    return !wrapper.closest('details:not([open])');
+  }
   function toLatex(value) {
     let text=String(value??'').trim().replace(/^\$([^$]*)\$$/,'$1').replace(/^\\\((.*)\\\)$/s,'$1');
     // ponytail: only pure elementary expressions; prose and unknown commands stay in the text editor.
     if(/[\r\n]/.test(text)||/[^\d\sa-zA-Z\\{}()[\].,+\-−×÷*/=<>又]/.test(text)||/[a-zA-Z]/.test(text.replace(/\\(?:frac|times|div|left|right|cdot|mathrm|,)/g,'')))return null;
-    return text.replace(/(?<![\d./])(\d+)\s*(?:又|\s)\s*(\d+)\s*\/\s*(\d+)/g,'$1\\frac{$2}{$3}')
-      .replace(/(\d+)\s*\/\s*(\d+)/g,'\\frac{$1}{$2}')
+    return text.replace(/(?<![\d./])(\d+)\s*(?:又|\s)\s*(\d+)\s*\/\s*(\d+)(?![\d./])/g,'$1\\frac{$2}{$3}')
+      .replace(/(?<![\d./])(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?![\d./])/g,'\\frac{$1}{$2}')
       .replace(/×|\*/g,'\\times ').replace(/÷/g,'\\div ').replace(/−/g,'-');
   }
   function savedLatex(value) {
@@ -60,8 +72,28 @@
     });
   }
   function mount(root) {
-    if(!window.MathfieldElement)return;
-    MathfieldElement.fontsDirectory='/static/vendor/mathlive/fonts';
+    root.querySelectorAll('.question-card, .question-editor, .question-extra-fields').forEach(card=>{
+      if(card.dataset.mathBound)return;
+      card.dataset.mathBound='true';
+      card.addEventListener('toggle',()=>{
+        if(card.open)mount(root);
+      });
+    });
+    if(![...root.querySelectorAll('.math-input, .math-mixed-input')].some(editable))return;
+    if(!window.MathfieldElement){
+      return load().then(()=>{
+        if(root.isConnected)mount(root);
+      }).catch(()=>{
+        if(!root.isConnected)return;
+        root.querySelectorAll('.question-editor[open]').forEach(editor=>{
+          if(editor.querySelector('.math-load-status'))return;
+          const notice=document.createElement('p');notice.className='fine math-load-status';notice.setAttribute('role','status');
+          notice.textContent='公式编辑器加载失败，可继续用文字编辑；关闭后再展开可重试。';editor.prepend(notice);
+        });
+      });
+    }
+    root.querySelectorAll('.math-load-status').forEach(notice=>notice.remove());
+    MathfieldElement.fontsDirectory=new URL('/static/vendor/mathlive/fonts',document.baseURI).href;
     MathfieldElement.soundsDirectory=null;
     MathfieldElement.locale='zh-cn';
     mathVirtualKeyboard.editToolbar='none';
@@ -72,10 +104,10 @@
       ['0','.',{label:'分数',class:'small',insert:'\\frac{#?}{#?}'},{label:'带分数',class:'small',insert:'#?\\frac{#?}{#?}',width:2},{label:'下一格',class:'small',command:'moveToNextPlaceholder'}],
       ['[left]','[right]','[undo]',{label:'[backspace]',width:1},{label:'[hide-keyboard]',width:2}]
     ]};
-    root.querySelectorAll('.math-mixed-input').forEach(wrapper=>{if(wrapper.closest('.question-card').open)mountMixed(wrapper);});
+    root.querySelectorAll('.math-mixed-input').forEach(wrapper=>{if(editable(wrapper))mountMixed(wrapper);});
     root.querySelectorAll('.math-input').forEach(wrapper=>{
       if(wrapper.closest('.math-mixed-input'))return;
-      if(wrapper.querySelector('math-field')||!wrapper.closest('.question-card').open)return;
+      if(wrapper.querySelector('math-field')||!editable(wrapper))return;
       const source=wrapper.querySelector('textarea'),latex=toLatex(source.value);
       const field=new MathfieldElement();
       field.value=latex??'';field.setAttribute('aria-label',source.previousElementSibling?.textContent||'数学算式');
@@ -101,11 +133,6 @@
         source.value=savedLatex(field.getValue('latex-expanded'));
         source.dispatchEvent(new Event('input',{bubbles:true}));
       });
-    });
-    root.querySelectorAll('.question-card').forEach(card=>{
-      if(card.dataset.mathBound)return;
-      card.dataset.mathBound='true';
-      card.addEventListener('toggle',()=>{if(card.open)mount(card);});
     });
   }
   const api={toLatex,savedLatex,mount};

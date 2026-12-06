@@ -19,3 +19,9 @@ backups/
 *.key
 test_photos/
 dist/
+
+models/doc_orientation.onnx
+node_modules/
+test-results/
+
+/:memory:.ses

@@ -23,18 +23,18 @@
       detail: `${studentName || "请选择学生"} · ${day || "请选择日期"} · 提交前核对照片顺序`
     };
   }
-  function jobCard(job, labels = {}) {
+  function jobCard(job, labels = {}, locked = false) {
     const status = String(job.status ?? "");
     const progress = busyStates.has(status);
     const action = status === "confirmed" ? "查看已归档作业" :
       progress ? "查看批改进度" : status === "failed" ? "查看失败原因" : "继续复核";
-    const hint = status === "review" ? "需要老师确认题目和回复" :
-      status === "confirmed" ? "回复与批改记录已保存" :
-      progress ? "任务已受理，可稍后再查看" : "检查处理状态并决定是否重试";
+    const hint = progress ? "后台正在自动批改，可稍后查看" :
+      status === "failed" ? "检查失败原因并决定是否重试" : "";
     const name = String(job.student_name ?? "");
     const grade = String(job.grade ?? "");
     const day = String(job.day ?? "");
-    return `<article class="job-card"><div class="job-card-head"><span class="avatar">${escapeHTML(name.slice(0, 1))}</span><div class="job-identity"><strong>${escapeHTML(name)}</strong><small>${escapeHTML(grade)} · ${escapeHTML(day)}</small></div><span class="badge ${escapeHTML(status)}">${escapeHTML(labels[status] || status)}</span></div><p class="job-card-hint">${hint}</p>${job.error ? `<p class="error-text">${escapeHTML(job.error)}</p>` : ""}<div class="job-card-footer"><span>${Number(job.pages) || 0}张照片</span><a href="#review/${encodeURIComponent(String(job.id ?? ""))}" aria-label="${escapeHTML(name)}：${action}">${action} <span aria-hidden="true">→</span></a></div></article>`;
+    const pages = Number(job.pages) || 0;
+    return `<article class="job-card"><div class="job-card-head"><span class="avatar" aria-hidden="true">${escapeHTML(name.slice(0, 1))}</span><div class="job-identity"><strong>${escapeHTML(name)}</strong><small>${escapeHTML(grade)} · ${escapeHTML(day)} · ${pages}张</small></div><span class="badge ${escapeHTML(status)}">${escapeHTML(labels[status] || status)}</span></div>${hint ? `<p class="job-card-hint">${hint}</p>` : ""}${job.error ? `<p class="error-text">${escapeHTML(job.error)}</p>` : ""}<div class="job-card-footer"><a class="button secondary job-card-primary" href="#review/${encodeURIComponent(String(job.id ?? ""))}" aria-label="${escapeHTML(name)}：${action}">${action} <span aria-hidden="true">→</span></a><details class="card-menu"><summary class="card-menu-trigger" aria-label="${escapeHTML(name+' · '+day+' 的更多操作')}"><span aria-hidden="true">···</span></summary><div class="card-menu-panel"><button type="button" class="text-button error-text" data-delete-job="${escapeHTML(job.id)}" aria-label="${escapeHTML(name+' · '+day+'：删除整份作业')}" ${progress||locked?'disabled':''}>删除作业</button></div></details></div></article>`;
   }
   function emptyList({filter = "pending", hasConstraints = false} = {}) {
     if (hasConstraints) return '<div class="empty-state"><div class="empty-symbol" aria-hidden="true">⌕</div><h3>没有符合筛选条件的作业</h3><p class="muted">可以清除条件，查看其他日期或学生的作业。</p><button type="button" class="button secondary" data-clear-job-filters>清除筛选并查看全部</button></div>';

@@ -5,12 +5,16 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../static/app.js'), 'utf8');
 const AutoGradeReview = require('../static/review-priority.js');
+const AutoGradeInlineImage = require('../static/review-inline-image.js');
+const AutoGradeNavigation = require('../static/review-navigation.js');
+const AutoGradeDiagrams = require('../static/math-diagram.js');
 const busyStates = new Set(['queued','processing','feedback_queued','feedbacking','cropping','locating','judging']);
 const drain = () => new Promise(resolve => setImmediate(resolve));
 
 function element(value = '') {
   const classes = new Set();
   return {value, disabled:false, readOnly:false, textContent:'', checked:false, dataset:{},
+    setAttribute(name,val){this.attributes=this.attributes||{};this.attributes[name]=String(val);},
     focus(){assert.equal(this.disabled,false,'selection must enable the textarea before focusing');this.focused=true;},
     select(){assert.equal(this.disabled,false,'cannot select disabled text');this.selected=true;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
@@ -25,29 +29,35 @@ function harness(approve=()=>true) {
     dirty:false, feedbackDirty:false, actionPending:false};
   const buttons = Object.fromEntries(['save-all','confirm','copy','save-review','save-feedback','generate','delete','judge-text'].map(name=>[name,element()]));
   buttons['judge-text'].dataset.questionIndex='0';
-  const nodes = Object.fromEntries(['feedback','reviewed','observations','warnings','teacher-notes','review-action-title','save-indicator','review-view','notes-checked','notes-review-notice','notes-check-label','notes-changes','question-summary','question-heading-counts'].map(name=>['#'+name,element()]));
+  const nodes = Object.fromEntries(['feedback','reviewed','observations','warnings','teacher-notes','review-action-title','save-indicator','review-view','notes-checked','notes-review-notice','notes-check-label','notes-changes','image-dialog'].map(name=>['#'+name,element()]));
   nodes['#review-view'].dataset.jobId=state.job.id;
   nodes['#feedback'].value=state.job.feedback; nodes['#reviewed'].checked=true;
   const mark=element(),bar=element();
   bar.querySelector=selector=>selector==='[data-primary-review]'?buttons.confirm:selector==='.review-status-mark'?mark:buttons[selector.match(/data-action="([^"]+)"/)[1]];
   nodes['.review-actions']=bar;
   const questionField=element('2+3');questionField.dataset.field='question';
-  const card={dataset:{question:'0'},querySelectorAll:()=>[questionField],querySelector:()=>null};
+  const questionBadge=element(),questionGlance=element(),answerGlance=element(),answerMath=element(),questionReading={querySelectorAll:()=>[]};
+  const questionReview=element(),relatedNotes=element(),questionPrimary=element();
+  const card={dataset:{question:'0'},querySelectorAll:selector=>selector==='[data-field]'?[questionField]:[],
+    querySelector:selector=>({'summary .badge':questionBadge,'.question-glance':questionGlance,'.question-answer-glance':answerGlance,
+      '.question-answer-math':answerMath,'[data-question-reading]':questionReading,'[data-question-review]':questionReview,
+      '[data-related-notes]':relatedNotes,'.verdict-primary':questionPrimary}[selector]||null)};
   const warningSelect=element('pending');warningSelect.dataset.warningText='旧疑问';
   const controls=[...Object.values(buttons),...Object.values(nodes).filter(node=>node!==bar),questionField];
   const requests=[],messages=[];
   let implementation,renderCount=0;
-  const context=vm.createContext({state,busyStates,AutoGradeReview,structuredClone,
+  const context=vm.createContext({state,busyStates,AutoGradeReview,AutoGradeInlineImage,AutoGradeNavigation,AutoGradeDiagrams,labels:{correct:'正确',incorrect:'错误',blank:'未作答',uncertain:'无法判定'},AutoGradeText:{textHTML:s=>String(s??''),mixedHTML:s=>String(s??''),formulaParts:()=>[],needsPreview:()=>false},escapeHTML:AutoGradeInlineImage.escapeHTML,badge:s=>String(s??''),structuredClone,
     $:selector=>selector==='#review-view [data-action="generate"]'?buttons.generate:selector==='#review-view [data-action="save-feedback"]'?buttons['save-feedback']:nodes[selector],
     $$:selector=>selector==='[data-question]'?[card]:selector==='[data-warning-index]'?[warningSelect]:selector.startsWith('#review-view [data-action],')?controls:[],
     api:async(route,options)=>{const request={route,method:options.method,body:options.body?JSON.parse(options.body):undefined};requests.push(request);return implementation(request);},
     renderReview:()=>{renderCount++;nodes['#feedback'].value=state.job.feedback;nodes['#reviewed'].checked=state.job.reviewed;context.updateReviewActions();},
     toast:message=>messages.push(message),loadJobs:async()=>{},confirm:approve,
+    window:{matchMedia:()=>({matches:false})},
     navigator:{clipboard:{writeText:async()=>{}}},document:{execCommand:()=>false},location:{hash:''}});
   const helperStart=source.indexOf('function requestContext('),helperEnd=source.indexOf('function snapshotReview(',helperStart);
   assert.ok(helperStart>=0&&helperEnd>helperStart,'request identity helpers must exist');
   vm.runInContext(source.slice(helperStart,helperEnd),context);
-  for (const [begin,end] of [['function updateReviewActions(', 'function renderReview('],['function collectReview(', 'let zoom=']]) {
+  for (const [begin,end] of [['function updateReviewActions(', 'function renderReview('],['function collectReview(', 'let zoom='],['function refreshInk(', 'async function openImage(']]) {
     const start=source.indexOf(begin),stop=source.indexOf(end,start);
     assert.ok(start>=0&&stop>start,'review function boundaries must exist');
     vm.runInContext(source.slice(start,stop),context);
@@ -59,7 +69,10 @@ function harness(approve=()=>true) {
 async function main() {
   // Actual cards: unknown questions first, other results in native closed details.
   const layout=harness();layout.state.job.photos=[];
-  Object.assign(layout.context,{AutoGradeReview,escapeHTML:s=>String(s??''),badge:s=>s,regionSources:{},labels:{correct:'正确',incorrect:'错误',blank:'未作答',uncertain:'无法判定'},reviewTextField:()=>''});
+  Object.assign(layout.context,{AutoGradeReview,AutoGradeText:{mixedHTML:s=>String(s??'')},escapeHTML:s=>String(s??''),badge:s=>s,regionSources:{},labels:{correct:'正确',incorrect:'错误',blank:'未作答',uncertain:'无法判定'},reviewTextField:()=>''});
+  vm.runInContext(source.slice(source.indexOf('function stepReviewHTML('),source.indexOf('function questionHTML(')),layout.context);
+  const readingStart=source.indexOf('function questionReadingHTML(');
+  vm.runInContext(source.slice(readingStart,source.indexOf('\n}',readingStart)+2),layout.context);
   const questionStart=source.indexOf('function questionHTML(');
   vm.runInContext(source.slice(questionStart,source.indexOf('\n}',questionStart)+2),layout.context);
   const list=[{id:'q0',page:1,number:'1',status:'correct',reviewed:false},{id:'q1',page:1,number:'2',status:'uncertain',reviewed:false},{id:'q2',page:1,number:'3',status:'incorrect',reviewed:false},{id:'q3',page:1,number:'4',status:'blank',reviewed:false}];
@@ -68,10 +81,51 @@ async function main() {
   assert.match(html,/<details class="question-card" data-question="1" open>/);
   assert.match(html,/<details class="other-questions">/);
   assert.match(html, /review-corrections/);
+  assert.match(html, /1 错误 · 1 未作答 · 2 题待核对/);
+  assert.match(html, /1 正确 · 0 已保留无法判定/);
+  assert.doesNotMatch(html, /查看其他 1 题[^<]*<span[^>]*>1 题待核对/);
+  const progress=layout.context.groupProgressText;
+  assert.equal(progress([{q:{status:'uncertain',reviewed:false}}],true),'0 正确 · 0 已保留无法判定 · 1 题待处理','unconfirmed uncertainty must not count as retained');
+  assert.equal(progress([{q:{status:'uncertain',reviewed:true}}],true),'0 正确 · 1 已保留无法判定');
+  assert.equal(progress([{q:{status:'incorrect',reviewed:true}},{q:{status:'blank',reviewed:true}}],true),'0 正确 · 1 错误 · 1 未作答 · 0 已保留无法判定','routine group reports cards reclassified in place');
+  assert.equal(progress([{q:{status:'correct',reviewed:true}},{q:{status:'uncertain',reviewed:true}}]),'0 错误 · 0 未作答 · 1 正确 · 1 已保留无法判定 · 0 题待核对','correction group reports adopted verdicts in place');
   assert.match(html, /data-pending-count/);
 
-  assert.match(html, /更多题目操作/);
+  assert.match(html, /<details class="question-advanced"><summary>更多工具<\/summary>/);
+  assert.match(html, /<div class="verdict-uncertain-pair"\s*>/,'无法判定题目应直接呈现判对与判错按钮');
+  assert.match(html, /<details class="question-editor"><summary class="button secondary" data-edit-question="\d+">更正文字/);
+  assert.doesNotMatch(html, /question-edit-shortcut/,'文字编辑只有一个入口');
+  for(const value of ['correct','incorrect','blank','uncertain'])assert.match(html,new RegExp('data-verdict="'+value+'"'),'alternative outcomes remain available within the review card');
+  assert.doesNotMatch(html, /data-field=/,'closed editing forms have no mounted fields');
+  assert.ok(html.indexOf('class="question-reading"')<html.indexOf('class="question-editor"'),'readable comparison appears before the collapsed form');
   assert.match(html, /重新判题（1次 API）/);
+  assert.match(html, /question-reading-compact/,'urgent question uses a compact reading layout');
+  assert.match(html, /question-answer-glance/,'collapsed question previews actual pupil answer');
+  const deferred={id:'deferred',page:1,number:'5',question:'7/8+1/8',student_answer:'1/1',status:'correct',reviewed:true};
+  let summaryFormats=0;
+  layout.context.AutoGradeText={mixedHTML:text=>{summaryFormats++;return String(text??'');}};
+  assert.match(layout.context.questionHTML(deferred,0,true),/data-summary-pending/);
+  assert.equal(summaryFormats,0,'a hidden summary does not typeset formulas');
+  layout.state.job.result.questions=[deferred];
+  const questionGlance={},answerGlance={};
+  const deferredCard={dataset:{question:'0',summaryPending:''},querySelector:selector=>selector==='.question-glance'?questionGlance:answerGlance};
+  const group={querySelectorAll:()=>Object.hasOwn(deferredCard.dataset,'summaryPending')?[deferredCard]:[]};
+  layout.context.renderQuestionSummaries(group);
+  assert.equal(questionGlance.innerHTML,deferred.question);
+  assert.equal(answerGlance.innerHTML,deferred.student_answer);
+  assert.equal(summaryFormats,2,'opening the group typesets question and answer');
+  layout.context.renderQuestionSummaries(group);
+  assert.equal(summaryFormats,2,'reopening a group reuses its rendered summaries');
+  const unopened=harness(),unopenedQuery=unopened.context.$$;
+  unopened.state.job.result.questions=[{...deferred,expected_answer:'1',explanation:'原式=7/8+1/8\n得1',knowledge_point:'分数计算'}];
+  unopened.context.$$=selector=>selector==='[data-question]'?[{dataset:{question:'0'},querySelectorAll:()=>[]}]:unopenedQuery(selector);
+  assert.equal(JSON.stringify(unopened.context.collectReview().result.questions),JSON.stringify(unopened.state.job.result.questions),'saving without opening an editor preserves every stored field');
+  const checked=layout.context.questionReadingHTML({question:'1+1',student_answer:'3',expected_answer:'2',explanation:'应加法',knowledge_point:'加法'},true);
+  assert.match(checked, /学生作答/);
+  assert.match(checked, /参考答案/);
+  assert.match(checked, /<details class="question-reason">/,'long reasoning is disclosed on demand');
+  assert.ok(checked.indexOf('学生作答')<checked.indexOf('question-reason'),'answers precede explanation');
+  assert.doesNotMatch(checked, /data-reading-field="status"/,'avoid duplicate status badge inside card');
   for(const i of [0,2,3])assert.doesNotMatch(html,new RegExp(`data-question="${i}" open`));
   list[1].status='correct';assert.match(layout.context.questionListHTML(list),/没有必须人工处理的题目/);
   assert.match(layout.context.questionListHTML(list),/data-review-ready/);
@@ -79,8 +133,8 @@ async function main() {
   list[1].reviewed=true;assert.equal(layout.context.needsQuestionReview(list[1]),false);
   layout.context.AutoGradeText={textHTML:text=>text};
   const extra={questions:[],warnings:['可能漏题'],observations:[],note_links:{}};
-  assert.match(layout.context.generalWarningsHTML(extra),/<details class="general-warning-list">/);
-  assert.match(layout.context.generalWarningsHTML(extra),/可能漏题/,'unknown coverage warnings stay available without forcing extra confirmation');
+  assert.match(layout.context.generalWarningsHTML(extra,layout.context.noteEntries(extra)),/<details class="general-warning-list">/);
+  assert.match(layout.context.generalWarningsHTML(extra,layout.context.noteEntries(extra)),/可能漏题/,'unknown coverage warnings stay available without forcing extra confirmation');
 
   const states=[
     {name:'not reviewed',checked:false,confirmDisabled:true,copyDisabled:true,saveDisabled:true,phase:'review'},
@@ -123,6 +177,19 @@ async function main() {
     assert.ok(h.controls.every(control=>control.disabled),status+' must lock every action and field');
   }
 
+  const ink=harness();
+  vm.runInContext(source.match(/^function markInkChanged\(\).*$/m)[0],ink.context);
+  ink.state.job.result.questions[0].id='q1';ink.state.job.result.questions[0].reviewed=true;
+  ink.context.markInkChanged();ink.context.updateReviewActions();
+  assert.equal(ink.buttons.confirm.dataset.action,'save-ink');assert.equal(ink.buttons.confirm.textContent,'保存批注');
+  assert.equal(ink.buttons.confirm.disabled,false);assert.equal(ink.buttons['save-all'].hidden,true);
+  ink.setAPI(request=>({...job(),revision:6,feedback_revision:6,result:request.body.result}));
+  await ink.context.action('save-ink',ink.buttons.confirm);
+  assert.deepEqual(ink.requests.map(r=>[r.method,r.route]),[['PUT','/api/jobs/offline-review/review']],'saving ink must not regenerate or rewrite the parent reply');
+  assert.equal(ink.state.inkOnly,false);assert.equal(ink.state.dirty,false);
+  ink.state.dirty=true;ink.state.inkOnly=false;ink.context.markInkChanged();
+  assert.equal(ink.state.inkOnly,false,'drawing after a content edit must not hide the content change');
+
   const notes=harness();notes.state.job.result.notes_pending=true;
   notes.context.updateReviewActions();
   assert.equal(notes.buttons.generate.disabled,true);assert.equal(notes.buttons['save-feedback'].disabled,true);assert.equal(notes.buttons.confirm.disabled,true);
@@ -135,9 +202,6 @@ async function main() {
   const body=notes.context.collectReview();
   assert.equal(body.notes_checked,true);assert.equal(body.result.warning_states['旧疑问'],'resolved');
   notes.nodes['#notes-checked'].checked=false;notes.nodes['#reviewed'].checked=false;
-  notes.context.updateQuestionSummary([{status:'correct'},{status:'uncertain'}]);
-  assert.equal(notes.nodes['#question-summary'].textContent,'2题 · 1题正确 · 0题错误 · 0题未作答 · 1题无法判定');
-  assert.equal(notes.nodes['#question-heading-counts'].textContent,'0题错误 · 1题待判断');
   notes.state.dirty=true;
   await assert.rejects(notes.context.action('generate',notes.buttons.generate),/相关观察与疑问/);
   assert.equal(notes.requests.length,0,'unacknowledged notes must not start a billable feedback request');
@@ -161,7 +225,10 @@ async function main() {
     'warning:第1题已核对':{scope:'questions',question_ids:['q1'],checked:true},
     'warning:第3或第4题归属待核对':{scope:'questions',question_ids:['q3','q4'],checked:true}
   };
+  const scopedEntries=scoped.context.noteEntries;let entryScans=0;
+  scoped.context.noteEntries=result=>{entryScans++;return scopedEntries(result);};
   scoped.context.markQuestionChanged(3,'student_answer');
+  assert.equal(entryScans,2,'one invalidation scan and one shared refresh scan, without rebuilding record rows');
   assert.deepEqual(scoped.state.job.result.questions.map(q=>q.reviewed),[true,true,true,false]);
   assert.equal(scoped.state.job.result.questions[3].judgment_pending,true);
   assert.equal(scoped.state.job.result.note_links['warning:第1题已核对'].checked,true);
@@ -172,18 +239,21 @@ async function main() {
   assert.equal(scoped.buttons.confirm.textContent,'处理题目','sticky primary action matches the current workflow');
   assert.equal(scoped.buttons.confirm.dataset.action,'focus-question');assert.equal(scoped.buttons.confirm.disabled,false);
   const attentionCard=element(),attentionSummary=element(),attentionGroup=element();
-  attentionCard.closest=selector=>{assert.equal(selector,'.other-questions');return attentionGroup;};
-  attentionCard.scrollIntoView=options=>{assert.equal(options.block,'start');attentionCard.scrolled=true;};
+  attentionCard.closest=selector=>{assert.equal(selector,'.review-question-group, .other-questions');return attentionGroup;};
+  attentionGroup.querySelectorAll=selector=>{assert.equal(selector,'[data-summary-pending]');assert.equal(attentionGroup.open,true);attentionGroup.summariesReady=true;return [];};
+  attentionCard.scrollIntoView=options=>{assert.equal(options.block,'start');assert.equal(attentionGroup.summariesReady,true,'typeset summaries before calculating jump position');attentionCard.scrolled=true;};
   attentionCard.querySelector=selector=>{assert.equal(selector,'summary');return attentionSummary;};
   scoped.nodes['[data-question="3"]']=attentionCard;
   scoped.state.dirty=true;
   await scoped.context.action('focus-question',scoped.buttons.confirm);
   assert.equal(attentionGroup.open,true);assert.equal(attentionCard.open,true);assert.equal(attentionCard.scrolled,true);assert.equal(attentionSummary.focused,true);
+  assert.equal(scoped.nodes['#review-view'].dataset.reviewNavIndex,'3','primary action updates the shared question navigation');
   assert.equal(scoped.state.dirty,true);assert.equal(scoped.state.actionPending,false);
   assert.equal(scoped.requests.length,0,'locating a pending question must preserve edits without making an API request');
   await assert.rejects(scoped.context.action('generate',scoped.buttons.generate),/重新判题/);
   assert.equal(scoped.requests.length,0,'unhandled changes cannot start a feedback call');
-  const scopedButton=element();scopedButton.dataset.confirmQuestion='3';
+  const scopedButton=element();scopedButton.dataset.confirmQuestion='3';scopedButton.dataset.verdict='correct';
+  attentionSummary.focused=false;let syncedPhoto=null;scoped.context.syncInlinePhoto=(...args)=>{syncedPhoto=args;};
   scoped.state.feedbackDirty=true;scoped.nodes['#feedback'].value='老师的待保存回复';
   scoped.setAPI(async request=>{assert.equal(request.method,'PUT');return {...scoped.state.job,revision:6,reviewed:true,result:{...request.body.result,questions:request.body.result.questions.map(q=>({...q,reviewed:true,judgment_pending:false})),notes_pending:false}};});
   await scoped.context.action('confirm-question',scopedButton);
@@ -192,6 +262,30 @@ async function main() {
   assert.deepEqual(scoped.requests[0].body.resolve_notes,['warning:第3或第4题归属待核对']);
   assert.equal(scoped.requests[0].body.result.note_links['observation:第4题可见步骤'].superseded,true);
   assert.equal(scoped.nodes['#feedback'].value,'老师的待保存回复');
+  assert.equal(scoped.state.feedbackDirty,true,'confirming one question must leave the reply draft dirty');
+  assert.equal(scoped.renderCount(),0,'confirming one question synchronizes in place without rerendering the page');
+  assert.equal(attentionCard.open,false,'confirming the last priority question collapses its card');
+  assert.equal(attentionSummary.focused,true,'when no next priority exists, focus returns to the collapsed card summary');
+  assert.deepEqual(syncedPhoto,[3,false],'in-place confirmation refreshes region state without recentering');
+
+  const failedConfirm=harness(),replyDraft='尚未保存的家长回复';
+  failedConfirm.state.job.result.questions=[
+    {id:'q1',page:1,number:'1',question:'2+3',student_answer:'6',status:'incorrect',reviewed:false},
+    {id:'q2',page:1,number:'2',question:'4+1',student_answer:'5',status:'correct',reviewed:false}
+  ];
+  failedConfirm.state.feedbackDirty=true;failedConfirm.nodes['#feedback'].value=replyDraft;
+  failedConfirm.nodes['#review-view'].dataset.reviewNavIndex='0';failedConfirm.nodes['#review-view'].dataset.reviewSection='questions';
+  let confirmationJumps=0;failedConfirm.context.jumpToReviewQuestion=()=>confirmationJumps++;
+  const failedConfirmButton=element();failedConfirmButton.dataset.confirmQuestion='0';failedConfirmButton.dataset.verdict='correct';
+  failedConfirm.setAPI(async()=>{throw new Error('offline confirmation save failure');});
+  await assert.rejects(failedConfirm.context.action('confirm-question',failedConfirmButton),/offline confirmation save failure/);
+  assert.deepEqual(failedConfirm.requests.map(request=>request.route),['/api/jobs/offline-review/review']);
+  assert.equal(failedConfirm.renderCount(),0,'failed single-question save must not rerender the page');
+  assert.equal(confirmationJumps,0,'failed single-question save must not advance to another question');
+  assert.equal(failedConfirm.nodes['#review-view'].dataset.reviewNavIndex,'0');
+  assert.equal(failedConfirm.nodes['#feedback'].value,replyDraft,'failed confirmation must retain reply text');
+  assert.equal(failedConfirm.state.feedbackDirty,true,'failed confirmation must retain reply dirty state');
+  assert.equal(failedConfirm.state.actionPending,false,'failed confirmation must release the save lock');
 
   // Final confirmation saves exactly the pending question, acknowledges unknown records without
   // guessing their meaning, and only then makes one billable feedback request.
@@ -256,6 +350,13 @@ async function main() {
   assert.equal(preserved.renderCount(),1);
   assert.equal(preserved.nodes['#feedback'].value,edited,'individual review save must retain unsaved reply text after rendering');
   assert.equal(preserved.state.feedbackDirty,true);
+
+  const unfinished=harness();unfinished.state.dirty=true;unfinished.state.feedbackDirty=true;unfinished.nodes['#feedback'].value=edited;
+  unfinished.setAPI(async()=>({...job(),reviewed:false,revision:6,feedback_revision:null}));
+  await unfinished.context.action('save-all',unfinished.buttons['save-all']);
+  assert.equal(unfinished.requests.length,1,'an unfinished review must not submit a reply the server cannot accept');
+  assert.equal(unfinished.state.dirty,false);assert.equal(unfinished.state.feedbackDirty,true);
+  assert.equal(unfinished.nodes['#feedback'].value,edited);assert.match(unfinished.messages.at(-1),/回复草稿已保留/);
 
   const failed=harness();failed.state.dirty=true;failed.state.feedbackDirty=true;failed.nodes['#feedback'].value=edited;
   failed.setAPI(async request=>{if(request.route.endsWith('/review'))return {...job(),revision:6,feedback_revision:null};throw new Error('offline reply save failure');});

@@ -61,6 +61,9 @@ class WorkflowTests(unittest.TestCase):
         self.anchor_patch = patch.object(app, 'detect_anchors', return_value=[])
         self.anchor_patch.start()
         self.addCleanup(self.anchor_patch.stop)
+        self.orientation_patch = patch.object(app, 'upright_photo', side_effect=lambda image: image.copy())
+        self.orientation_patch.start()
+        self.addCleanup(self.orientation_patch.stop)
         self.context = TestClient(app.app)
         self.client = self.context.__enter__()
         response = self.client.post("/api/login", json={"username": "admin", "password": PASSWORD})
@@ -97,10 +100,10 @@ class WorkflowTests(unittest.TestCase):
         waiting, release = threading.Event(), threading.Event()
         seen = []
 
-        def model(job_id, kind, prompt, images=(), photo_id=None):
+        def model(job_id, kind, prompt, images=(), photo_id=None, stop_event=None):
             current = app.fetch_job(job_id)
             seen.append(current["progress"])
-            if current["progress"]["page"] == 2:
+            if next(p["page"] for p in current["photos"] if p["id"] == photo_id) == 2:
                 waiting.set()
                 if not release.wait(5):
                     raise AssertionError("offline test did not release model")
@@ -113,12 +116,27 @@ class WorkflowTests(unittest.TestCase):
             job_id = response.json()["id"]
             try:
                 self.assertTrue(waiting.wait(4))
-                current = self.client.get(f"/api/jobs/{job_id}").json()
+                for _ in range(100):
+                    current = self.client.get(f"/api/jobs/{job_id}").json()
+                    if current["photos"][0]["recognized"] and [p["page"] for p in current["progress"]["pages"]] == [2]:
+                        break
+                    time.sleep(.01)
                 self.assertEqual(current["status"], "processing")
-                self.assertEqual(current["progress"]["stage"], "grading")
+                self.assertEqual(current["progress"]["stage"], "waiting_model")
                 self.assertEqual(current["progress"]["page"], 2)
                 self.assertEqual([p["recognized"] for p in current["photos"]], [1, 0])
-                self.assertEqual(seen[0]["stage"], "grading")
+                with patch.object(app, "fetch_job", side_effect=AssertionError("status and previews must not load a full job")):
+                    status = self.client.get(f"/api/jobs/{job_id}/status")
+                    preview = self.client.get(f"/api/jobs/{job_id}/pages/{current['photos'][0]['id']}")
+                    pending = self.client.get(f"/api/jobs/{job_id}/pages/{current['photos'][1]['id']}")
+                self.assertEqual(status.status_code, 200, status.text)
+                self.assertEqual(set(status.json()), {"id", "status", "revision", "updated", "progress", "photos"})
+                self.assertEqual(status.headers["cache-control"], "no-store")
+                self.assertEqual(preview.status_code, 200, preview.text)
+                self.assertEqual(preview.json()["result"]["questions"][0]["question"], GRADING["questions"][0]["question"])
+                self.assertEqual(preview.headers["cache-control"], "no-store")
+                self.assertEqual(pending.status_code, 409)
+                self.assertEqual(self.client.put(f"/api/jobs/{job_id}/review", json={"revision": current["revision"], "result": preview.json()["result"]}).status_code, 409)
                 self.assertEqual(seen[0]["started_at"], current["progress"]["started_at"])
                 self.assertGreaterEqual(current["progress"]["stage_started_at"], current["progress"]["started_at"])
             finally:
@@ -126,6 +144,10 @@ class WorkflowTests(unittest.TestCase):
             failed = self.wait(job_id)
         self.assertEqual(failed["status"], "failed")
         self.assertIn("超时", failed["error"])
+        self.assertIn("第2页 · 模型请求失败", failed["error"])
+        self.assertIn("已保存1/2页", failed["error"])
+        self.assertEqual(self.client.put(f"/api/jobs/{job_id}/review", json={"revision": failed["revision"], "result": preview.json()["result"]}).status_code, 409,
+            "a failed partial job must not be replaced by an editable page preview")
         with patch.object(app, "model_call", return_value=copy.deepcopy(GRADING)) as retry:
             response = self.client.post(f"/api/jobs/{job_id}/retry", json={"revision": failed["revision"]})
             self.assertEqual(response.status_code, 202, response.text)
@@ -136,6 +158,228 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(retry.call_count, 1, "completed page must not be billed again")
         app.grade_progress(job_id, "grading", 1)
         self.assertIsNone(app.fetch_job(job_id)["progress"], "late progress cannot overwrite a finished task")
+
+    def test_parallel_pages_are_bounded_refilled_and_merged_in_page_order(self):
+        entered = {page: threading.Event() for page in range(1, 8)}
+        release_first, release_second = threading.Event(), threading.Event()
+        lock = threading.Lock()
+        active, peak = 0, 0
+
+        def model(job_id, kind, prompt, images=(), photo_id=None, stop_event=None):
+            nonlocal active, peak
+            page = next(p["page"] for p in app.fetch_job(job_id)["photos"] if p["id"] == photo_id)
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            entered[page].set()
+            try:
+                if page in (1, 2):
+                    self.assertTrue((release_first if page == 1 else release_second).wait(5))
+                result = copy.deepcopy(GRADING)
+                result["questions"][0]["number"] = str(page)
+                return result
+            finally:
+                with lock:
+                    active -= 1
+
+        with patch.object(app, "model_call", side_effect=model) as calls:
+            response = self.client.post("/api/jobs", data={"student_id": self.student, "day": "2026-10-23", "submit_key": uuid.uuid4().hex},
+                                        files=[("files", (f"page{page}.jpg", jpeg(), "image/jpeg")) for page in range(1, 8)])
+            self.assertEqual(response.status_code, 202, response.text)
+            job_id = response.json()["id"]
+            try:
+                self.assertTrue(entered[1].wait(4))
+                self.assertTrue(entered[2].wait(4), "second page must start before the first returns")
+                current = app.fetch_job(job_id)
+                self.assertEqual([p["page"] for p in current["progress"]["pages"]], [1, 2])
+                release_second.set()
+                self.assertTrue(entered[7].wait(4), "later pages must not wait for the slow first page")
+                for _ in range(100):
+                    current = app.fetch_job(job_id)
+                    if all(p["recognized"] for p in current["photos"][1:]) and len(current["progress"]["pages"]) == 1:
+                        break
+                    time.sleep(.01)
+                self.assertEqual(current["status"], "processing")
+                self.assertEqual([p["recognized"] for p in current["photos"]], [0, 1, 1, 1, 1, 1, 1])
+                self.assertEqual([p["page"] for p in current["progress"]["pages"]], [1])
+            finally:
+                release_first.set()
+                release_second.set()
+            ready = self.wait(job_id)
+        self.assertEqual(ready["status"], "review")
+        self.assertEqual(peak, 2)
+        self.assertEqual(calls.call_count, 7)
+        self.assertEqual([q["page"] for q in ready["result"]["questions"]], list(range(1, 8)))
+        self.assertEqual([q["number"] for q in ready["result"]["questions"]], list(map(str, range(1, 8))))
+
+    def test_parallel_failure_drains_inflight_page_and_retries_only_missing_pages(self):
+        second_entered, failed, release = threading.Event(), threading.Event(), threading.Event()
+        requested = []
+
+        def model(job_id, kind, prompt, images=(), photo_id=None, stop_event=None):
+            page = next(p["page"] for p in app.fetch_job(job_id)["photos"] if p["id"] == photo_id)
+            requested.append(page)
+            if page == 1:
+                self.assertTrue(second_entered.wait(4))
+                failed.set()
+                raise httpx.ReadTimeout("offline timeout")
+            if page == 2:
+                second_entered.set()
+                self.assertTrue(release.wait(5))
+            return copy.deepcopy(GRADING)
+
+        with patch.object(app, "model_call", side_effect=model):
+            response = self.client.post("/api/jobs", data={"student_id": self.student, "day": "2026-10-23", "submit_key": uuid.uuid4().hex},
+                                        files=[("files", (f"page{page}.jpg", jpeg(), "image/jpeg")) for page in range(1, 5)])
+            self.assertEqual(response.status_code, 202, response.text)
+            job_id = response.json()["id"]
+            try:
+                self.assertTrue(failed.wait(4))
+                self.assertEqual(app.fetch_job(job_id)["status"], "processing", "do not allow retry while a billed request is still running")
+            finally:
+                release.set()
+            current = self.wait(job_id)
+        self.assertEqual(current["status"], "failed")
+        self.assertEqual(sorted(requested), [1, 2], "failure must not start the remaining pages")
+        self.assertEqual([p["recognized"] for p in current["photos"]], [0, 1, 0, 0])
+        with patch.object(app, "model_call", return_value=copy.deepcopy(GRADING)) as retry:
+            response = self.client.post(f"/api/jobs/{job_id}/retry", json={"revision": current["revision"]})
+            self.assertEqual(response.status_code, 202, response.text)
+            ready = self.wait(job_id)
+        self.assertEqual(ready["status"], "review")
+        self.assertEqual({call.kwargs["photo_id"] for call in retry.call_args_list}, {p["id"] for p in current["photos"] if not p["recognized"]})
+        self.assertEqual(retry.call_count, 3)
+
+    def test_seven_page_note_limits_and_cached_retry_preserve_all_questions(self):
+        counts = [(6, 7, 1), (5, 4, 3), (16, 6, 3), (10, 4, 0), (6, 5, 2), (5, 5, 2), (17, 10, 0)]
+
+        def model(job_id, kind, prompt, images=(), photo_id=None, stop_event=None):
+            page = next(p["page"] for p in app.fetch_job(job_id)["photos"] if p["id"] == photo_id)
+            questions, observations, warnings = counts[page - 1]
+            value = copy.deepcopy(GRADING)
+            value["observations"] = [f"第{page}页观察{i}" for i in range(observations)]
+            value["warnings"] = [f"第{page}页疑问{i}" for i in range(warnings)]
+            value["questions"] = [dict(value["questions"][0], number=str(i + 1), observation_indices=[0], warning_indices=[0] if warnings else []) for i in range(questions)]
+            return value
+
+        with patch.object(app, "model_call", side_effect=model) as calls:
+            response = self.client.post("/api/jobs", data={"student_id": self.student, "day": "2026-10-23", "submit_key": uuid.uuid4().hex},
+                                        files=[("files", (f"page{page}.jpg", jpeg(), "image/jpeg")) for page in range(1, 8)])
+            self.assertEqual(response.status_code, 202, response.text)
+            ready = self.wait(response.json()["id"])
+        self.assertEqual(ready["status"], "review", ready["error"])
+        self.assertEqual(calls.call_count, 7)
+        result = ready["result"]
+        self.assertEqual(len(result["questions"]), 65)
+        self.assertEqual([len(result[key]) for key in ("observations", "warnings", "note_links")], [41, 11, 52])
+        keys = {kind + ":" + text for kind in ("observation", "warning") for text in result[kind + "s"]}
+        self.assertEqual(set(result["note_links"]), keys)
+        self.assertEqual(result["note_links"]["observation:第1页观察0"]["question_ids"], [q["id"] for q in result["questions"] if q["page"] == 1])
+        with app.db() as c:
+            cached = [row[0] for row in c.execute("SELECT grading FROM photos WHERE job_id=? ORDER BY page", (ready["id"],))]
+            self.assertEqual(sum(len(json.loads(value)["note_links"]) for value in cached), 52)
+            c.execute("UPDATE jobs SET status='failed',result=NULL,error='模拟旧版汇总失败' WHERE id=?", (ready["id"],))
+        with patch.object(app, "model_call", side_effect=AssertionError("cached pages must not call a paid model")) as retry:
+            response = self.client.post(f"/api/jobs/{ready['id']}/retry", json={"revision": ready["revision"]})
+            self.assertEqual(response.status_code, 202, response.text)
+            restored = self.wait(ready["id"])
+        self.assertEqual(restored["status"], "review", restored["error"])
+        self.assertEqual(restored["result"], result)
+        retry.assert_not_called()
+        with app.db() as c:
+            self.assertEqual([row[0] for row in c.execute("SELECT grading FROM photos WHERE job_id=? ORDER BY page", (ready["id"],))], cached)
+
+    def test_failure_stops_another_page_still_in_local_preparation(self):
+        locating, release, requested=threading.Event(),threading.Event(),threading.Event()
+
+        def anchors(photo):
+            if photo['page']==2:
+                locating.set()
+                if not release.wait(5):
+                    raise AssertionError('offline preparation was not released')
+            return []
+
+        def request(job_id, kind, prompt, images, photo_id):
+            self.assertTrue(locating.wait(3))
+            requested.set()
+            raise ValueError('离线模拟第一页请求失败')
+
+        with patch.object(app,'photo_anchors',side_effect=anchors), patch.object(app,'request_model',side_effect=request) as model:
+            response=self.client.post('/api/jobs',data={'student_id':self.student,'day':'2026-10-24','submit_key':uuid.uuid4().hex},
+                files=[('files',(f'{i}.jpg',jpeg(),'image/jpeg')) for i in range(2)])
+            job_id=response.json()['id']
+            try:
+                self.assertTrue(locating.wait(3))
+                self.assertTrue(requested.wait(3))
+                for _ in range(100):
+                    progress=self.client.get(f'/api/jobs/{job_id}').json().get('progress') or {}
+                    if [p['page'] for p in progress.get('pages',[])]==[2]:
+                        break
+                    time.sleep(.01)
+                self.assertEqual([p['page'] for p in progress['pages']],[2])
+            finally:
+                release.set()
+            job=self.wait(job_id)
+        self.assertEqual(job['status'],'failed')
+        self.assertIn('第1页',job['error'])
+        self.assertEqual(model.call_count,1,'a page still preparing must not start a paid request after another failed')
+        self.assertFalse(any(p['recognized'] for p in job['photos']))
+
+    def test_ten_pages_preserve_questions_notes_and_review_confirmations(self):
+        def model(job_id, kind, prompt, images=(), photo_id=None, stop_event=None):
+            with app.db() as c:
+                page = c.execute("SELECT page FROM photos WHERE id=?", (photo_id,)).fetchone()[0]
+            result = copy.deepcopy(GRADING)
+            result["questions"] = [{**copy.deepcopy(GRADING["questions"][0]), "number": str(i+1),
+                "observation_indices": list(range(20)), "warning_indices": list(range(20))} for i in range(25)]
+            for key in ("observations", "warnings", "image_notes"):
+                result[key] = [f"第{page}页 {key} {i}" for i in range(20)]
+            return result
+
+        with patch.object(app, "model_call", side_effect=model) as calls:
+            response = self.client.post("/api/jobs", data={"student_id": self.student, "day": "2026-10-24", "submit_key": uuid.uuid4().hex},
+                files=[("files", (f"{i}.jpg", jpeg(), "image/jpeg")) for i in range(10)])
+            self.assertEqual(response.status_code, 202, response.text)
+            job = self.wait(response.json()["id"])
+        self.assertEqual(job["status"], "review", job["error"])
+        self.assertEqual(calls.call_count, 10)
+        result = job["result"]
+        self.assertEqual([len(result[k]) for k in ("questions", "observations", "warnings", "image_notes", "note_links")], [250, 200, 200, 210, 400])
+        self.assertEqual(len({q["id"] for q in result["questions"]}), 250)
+        body = {"revision": job["revision"], "result": result, "confirm_questions": [q["id"] for q in result["questions"]],
+            "confirm_notes": list(result["note_links"]), "resolve_notes": [key for key in result["note_links"] if key.startswith("warning:")]}
+        saved = self.client.put(f"/api/jobs/{job['id']}/review", json=body)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertTrue(saved.json()["reviewed"])
+        self.assertEqual(len(saved.json()["result"]["warning_states"]), 200)
+        # Full-job capacity must cover ten maximum-sized model pages, while single pages remain bounded.
+        maximum = copy.deepcopy(result)
+        maximum["questions"] = [{**copy.deepcopy(result["questions"][0]), "id": uuid.uuid4().hex, "page": page} for page in range(1, 11) for _ in range(200)]
+        self.assertEqual(len(app.validate_grading(maximum, 10, teacher_review=True)["questions"]), 2000)
+        with self.assertRaises(ValueError):
+            app.validate_grading({**GRADING, "questions": [GRADING["questions"][0]] * 201}, 1)
+        with self.assertRaises(ValueError):
+            app.validate_grading({**GRADING, "warnings": ["超限"] * 21}, 1)
+
+    def test_merge_failure_explains_cached_recovery_without_another_model_call(self):
+        validate = app.validate_grading
+
+        def fail_merge(value, pages, teacher_review=False):
+            if teacher_review:
+                raise ValueError("离线模拟汇总失败")
+            return validate(value, pages, teacher_review)
+
+        with patch.object(app, "model_call", return_value=copy.deepcopy(GRADING)), patch.object(app, "validate_grading", side_effect=fail_merge):
+            job = self.wait(self.submit().json()["id"])
+        self.assertEqual(job["status"], "failed")
+        self.assertIn("汇总或保存失败", job["error"])
+        self.assertIn("已保存1/1页", job["error"])
+        self.assertIn("无需再次识别", job["error"])
+        with patch.object(app, "model_call", side_effect=AssertionError("must reuse cached page")) as model:
+            self.assertEqual(self.client.post(f"/api/jobs/{job['id']}/retry", json={"revision": job["revision"]}).status_code, 202)
+            ready = self.wait(job["id"])
+        self.assertEqual(ready["status"], "review", ready["error"])
+        model.assert_not_called()
 
     def test_full_review_feedback_archive_and_stale_reply(self):
         job = self.ready_job()
@@ -197,6 +441,76 @@ class WorkflowTests(unittest.TestCase):
         with patch.object(app, "model_call", return_value=copy.deepcopy(GRADING)):
             self.assertEqual(self.client.post(f"/api/jobs/{job['id']}/retry",json={"revision":job["revision"]}).status_code,202)
             self.assertEqual(self.wait(job["id"])["status"],"review")
+
+    def test_independent_math_check_on_initial_crop_and_text_grading(self):
+        """A wrong-but-valid model verdict is reviewed at every entry point."""
+        wrong = copy.deepcopy(GRADING)
+        wrong["questions"][0].update(
+            number="19(6)", question="1/11×(1/6+3/4)÷4/5",
+            student_answer="1/16", expected_answer="1/16", status="correct",
+            explanation="模型认为结果正确")
+        with patch.object(app, "model_call", return_value=copy.deepcopy(wrong)):
+            job = self.wait(self.submit().json()["id"])
+        self.assertEqual(job["status"], "review")
+        self.assertEqual(job["result"]["questions"][0]["status"], "uncertain")
+        self.assertTrue(job["result"]["warnings"])
+        old_q = job["result"]["questions"][0]
+        verifier_warnings = [text for text in job["result"]["warnings"] if "独立分数计算" in text]
+        self.assertEqual(len(verifier_warnings), 1)
+        self.assertIn(old_q["id"], job["result"]["note_links"]["warning:" + verifier_warnings[0]]["question_ids"])
+        route = f"/api/jobs/{job['id']}"
+        payload = {"revision": job["revision"], "question_index": 0,
+                   "photo_id": job["photos"][0]["id"],
+                   "x": 0.1, "y": 0.1, "width": 0.6, "height": 0.6}
+        with patch.object(app, "model_call", return_value=copy.deepcopy(wrong)):
+            response = self.client.post(route + "/crop", json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        cropped = response.json()
+        self.assertEqual(cropped["result"]["questions"][0]["status"], "uncertain")
+        self.assertIn("独立分数计算", cropped["result"]["questions"][0]["explanation"])
+        self.assertEqual(cropped["result"]["questions"][0]["bbox_source"], "teacher")
+        verdict = {"status": "correct", "expected_answer": "1/16",
+                   "explanation": "文字判题认为正确", "knowledge_point": "分数四则"}
+        with patch.object(app, "model_call", return_value=verdict):
+            response = self.client.post(route + "/judge-text", json={
+                "revision": cropped["revision"], "question_index": 0})
+        self.assertEqual(response.status_code, 200, response.text)
+        judged = response.json()
+        self.assertEqual(judged["result"]["questions"][0]["status"], "uncertain")
+        self.assertEqual(judged["result"]["questions"][0]["student_answer"], "1/16")
+        self.assertIn("独立分数计算", judged["result"]["questions"][0]["explanation"])
+
+    def test_math_warnings_keep_same_number_questions_on_separate_pages(self):
+        wrong = copy.deepcopy(GRADING)
+        wrong["warnings"] = []
+        wrong["questions"][0].update(question="2+3", student_answer="4", expected_answer="4", status="correct")
+        with patch.object(app, "model_call", side_effect=lambda *a, **kw: copy.deepcopy(wrong)):
+            response = self.client.post("/api/jobs",
+                data={"student_id": self.student, "day": "2026-10-23", "submit_key": uuid.uuid4().hex},
+                files=[("files", (f"page{page}.jpg", jpeg(), "image/jpeg")) for page in (1, 2)])
+            self.assertEqual(response.status_code, 202, response.text)
+            job = self.wait(response.json()["id"])
+        self.assertEqual(job["status"], "review")
+        result = job["result"]
+        self.assertEqual(len(result["warnings"]), 2)
+        for page, q in enumerate(result["questions"], 1):
+            warning = next(text for text in result["warnings"] if text.startswith(f"第{page}页"))
+            link = result["note_links"]["warning:" + warning]
+            self.assertEqual(q["page"], page)
+            self.assertEqual(link["scope"], "questions")
+            self.assertEqual(link["question_ids"], [q["id"]])
+        warning = result["warnings"][0]
+        result["questions"][0].update(status="incorrect", expected_answer="5")
+        response = self.client.put(f"/api/jobs/{job['id']}/review", json={
+            "revision": job["revision"], "result": result,
+            "confirm_questions": [result["questions"][0]["id"]],
+            "confirm_notes": ["warning:" + warning], "resolve_notes": ["warning:" + warning]})
+        self.assertEqual(response.status_code, 200, response.text)
+        updated = response.json()["result"]
+        self.assertTrue(updated["note_links"]["warning:" + warning]["checked"])
+        self.assertFalse(updated["questions"][1]["reviewed"])
+        second_warning = next(text for text in updated["warnings"] if text.startswith("第2页"))
+        self.assertFalse(updated["note_links"]["warning:" + second_warning]["checked"])
 
     def test_model_schema_crop_and_missing_page(self):
         job = self.ready_job()
@@ -330,11 +644,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(app.feedback_basis(current)['observations'],['第2页：可见计算步骤'])
         self.assertIn('新疑问',app.feedback_basis(current)['warnings']);self.assertIn('其他题的疑问',current['warnings'])
         # Existing record limits must fail without silently dropping another question's notes.
-        overflow=copy.deepcopy(revised);overflow['warnings']=[f'新疑问{i}' for i in range(20)]
+        overflow=copy.deepcopy(revised);overflow['warnings']=[f'新疑问{i}' for i in range(app.MAX_PAGE_NOTES+1)]
         body['revision']=response.json()['revision']
         with patch.object(app,'model_call',return_value=overflow):
             self.assertEqual(self.client.post(f"/api/jobs/{job['id']}/crop",json=body).status_code,502)
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()['result'],current)
+        # The larger aggregate limit is still enforced atomically after a valid single-page crop.
+        capped=copy.deepcopy(current);capped['warnings']=[f'保留的疑问{i}' for i in range(app.MAX_NOTES)]
+        capped['warning_states']={}
+        job=self.review(response.json(),capped)
+        body['revision']=job['revision']
+        with patch.object(app,'model_call',return_value=copy.deepcopy(revised)):
+            self.assertEqual(self.client.post(f"/api/jobs/{job['id']}/crop",json=body).status_code,502)
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()['result'],job['result'])
+
+    def test_material_notice_does_not_truncate_twenty_model_warnings(self):
+        result=copy.deepcopy(GRADING)
+        result['warnings']=[f'原有疑问{i}' for i in range(20)]
+        validated=app.validate_grading(result,1)
+        guarded=app.guard_material_match(validated,True)
+        self.assertEqual(guarded['warnings'][:20],result['warnings'])
+        self.assertEqual(len(guarded['warnings']),21)
+        self.assertEqual(guarded['questions'][0]['status'],'uncertain')
+        self.assertEqual(len(app.validate_grading(guarded,1,teacher_review=True)['warnings']),21)
 
     def test_restart_marks_inflight_for_manual_retry(self):
         job=self.ready_job()
@@ -387,6 +719,66 @@ class WorkflowTests(unittest.TestCase):
             with Image.open(app.DATA/full) as image:
                 self.assertEqual(image.format,'JPEG')
                 self.assertEqual(image.size,(80,120))
+
+    def test_page_orientation_shared_by_preview_material_grading_and_saved_images(self):
+        previous = self.ready_job()
+        previous_full = self.client.get('/images/'+previous['photos'][0]['id']).content
+        with Image.new('RGB', (800,1200), 'red') as source:
+            source.paste('blue', (0,0,800,600))
+            exif = Image.Exif(); exif[274] = 6
+            buffer = io.BytesIO(); source.save(buffer,'JPEG',exif=exif.tobytes())
+        raw = buffer.getvalue()
+        def turn(image):
+            self.assertEqual(image.size, (1200,800), 'EXIF must be applied before the classifier')
+            return image.transpose(Image.Transpose.ROTATE_90)
+        def anchors(path):
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (800,1200))
+            return []
+        with patch.object(app,'upright_photo',side_effect=turn) as direction:
+            preview = self.client.post('/api/photos/preview',files={'file':('page.jpg',raw,'image/jpeg')})
+            self.assertEqual(preview.status_code,200,preview.text[:100])
+            with Image.open(io.BytesIO(preview.content)) as image:
+                self.assertEqual(image.size,(400,600))
+            expected = copy.deepcopy(GRADING); expected['questions'][0]['source_match'] = 'matched'
+            with patch.object(app,'model_call',return_value=expected) as model, patch.object(app,'detect_anchors',side_effect=anchors):
+                response = self.client.post('/api/jobs',data={'student_id':self.student,'day':'2026-10-28',
+                    'submit_key':uuid.uuid4().hex,'material_map':json.dumps([{'file_index':0,'page':1}])},files=[
+                        ('files',('page.jpg',raw,'image/jpeg')),('original_files',('source.jpg',raw,'image/jpeg'))])
+                self.assertEqual(response.status_code,202,response.text)
+                job = self.wait(response.json()['id'])
+                self.assertEqual(job['status'],'review',job['error'])
+                self.assertEqual(model.call_count,1)
+                for data in model.call_args.args[3]:
+                    with Image.open(io.BytesIO(data)) as image:
+                        self.assertEqual(image.size,(800,1200))
+            for item in job['photos']+job['materials']:
+                route = '/images/'+item['id']
+                self.assertEqual(self.client.get(route+'?variant=original').content,raw)
+                for variant,size in [('full',(800,1200)),('thumb',(293,440))]:
+                    with Image.open(io.BytesIO(self.client.get(route+'?variant='+variant).content)) as image:
+                        self.assertEqual(image.size,size)
+                        self.assertIn(image.getexif().get(274),[None,1])
+                        upper=image.getpixel((image.width//2,image.height//4))
+                        lower=image.getpixel((image.width//2,3*image.height//4))
+                        self.assertGreater(upper[2],upper[0]+100)
+                        self.assertGreater(lower[0],lower[2]+100)
+            self.assertEqual(self.client.get('/images/'+previous['photos'][0]['id']).content,previous_full)
+            self.assertEqual(direction.call_count,3,'reading existing images must not run orientation')
+
+    def test_orientation_failure_cleans_upload_without_changing_existing_jobs(self):
+        previous = self.ready_job()
+        with app.db() as connection:
+            before = connection.execute('SELECT COUNT(*) FROM jobs').fetchone()[0]
+        folders = set((app.DATA/'images').iterdir())
+        with patch.object(app,'upright_photo',side_effect=RuntimeError('offline orientation failure')), patch.object(app,'model_call') as model:
+            with self.assertRaisesRegex(RuntimeError,'offline orientation failure'):
+                self.submit()
+            model.assert_not_called()
+        with app.db() as connection:
+            self.assertEqual(connection.execute('SELECT COUNT(*) FROM jobs').fetchone()[0],before)
+        self.assertEqual(set((app.DATA/'images').iterdir()),folders)
+        self.assertEqual(self.client.get('/api/jobs/'+previous['id']).json()['result'],previous['result'])
 
     def test_heic_upload_primary_orientation_original_and_mime_independence(self):
         # HEIF containers can start with a secondary image and carry camera rotation.
@@ -495,14 +887,15 @@ class WorkflowTests(unittest.TestCase):
 
     def test_each_page_usage_bad_box_and_resume_only_missing_page(self):
         requests=[]
-        def answer(job_id,kind,prompt,images=(),photo_id=None):
+        def answer(job_id,kind,prompt,images=(),photo_id=None, stop_event=None):
             requests.append(photo_id)
             self.assertEqual(len(images),1)
-            if len(requests)==2:
+            page=next(p['page'] for p in app.fetch_job(job_id)['photos'] if p['id']==photo_id)
+            if page==2 and requests.count(photo_id)==1:
                 raise ValueError('模拟第二页失败')
             value=copy.deepcopy(GRADING)
             value['questions'][0]['bbox']={'x':.9,'y':0,'width':.8,'height':.2}  # Generated coordinates are ignored.
-            value['questions'][0]['anchor_ids']=[999] if len(requests)==1 else [1]
+            value['questions'][0]['anchor_ids']=[999] if page==1 else [1]
             payload={'model':'deepseek-flash','choices':[{'finish_reason':'stop','message':{'content':json.dumps(value)}}],
                      'usage':{'prompt_tokens':1000,'completion_tokens':500,'prompt_cache_hit_tokens':400,'prompt_cache_miss_tokens':600,'completion_tokens_details':{'reasoning_tokens':200}}}
             with patch('app.httpx.Client') as remote:
@@ -519,7 +912,8 @@ class WorkflowTests(unittest.TestCase):
             self.client.post(f"/api/jobs/{job['id']}/retry",json={'revision':job['revision']})
             job=self.wait(job['id'])
         self.assertEqual(job['status'],'review')
-        self.assertEqual(requests,[job['photos'][0]['id'],job['photos'][1]['id'],job['photos'][1]['id']])
+        self.assertEqual(requests.count(job['photos'][0]['id']),1)
+        self.assertEqual(requests.count(job['photos'][1]['id']),2)
         self.assertEqual([c['page'] for c in job['calls']],[1,2])
         self.assertEqual([q['page'] for q in job['result']['questions']],[1,2])
         self.assertIsNone(job['result']['questions'][0]['bbox'])
@@ -645,7 +1039,7 @@ class WorkflowTests(unittest.TestCase):
         captured=[]
         value=copy.deepcopy(GRADING);value['questions'][0]['source_match']='matched'
         actual=app.model_call
-        def answer(job_id,kind,prompt,images=(),photo_id=None):
+        def answer(job_id,kind,prompt,images=(),photo_id=None, stop_event=None):
             captured.append((kind,prompt,images))
             self.assertEqual(len(images),2)
             payload={'choices':[{'finish_reason':'stop','message':{'content':json.dumps(value)}}],'usage':{'prompt_tokens':2000,'completion_tokens':700}}
@@ -685,7 +1079,7 @@ class WorkflowTests(unittest.TestCase):
     def test_pdf_page_mapping_backup_restore_and_delete(self):
         raw=original_pdf()
         seen=[]
-        def answer(job_id,kind,prompt,images=(),photo_id=None):
+        def answer(job_id,kind,prompt,images=(),photo_id=None, stop_event=None):
             seen.append(images)
             value=copy.deepcopy(GRADING);value['questions'][0]['source_match']='matched'
             return value
@@ -1336,20 +1730,119 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(pending.result(timeout=10).status_code,200)
             self.assertEqual(model.call_count,1)
 
-    def test_generated_photos_preprocess_without_changes(self):
-        """Public regression fixtures must never depend on actual pupils' work."""
+    def test_synthetic_photos_preprocess_without_changes(self):
         with tempfile.TemporaryDirectory(dir=app.DATA) as folder:
-            for width, height, color in ((100, 180, "white"), (800, 1200, "blue"), (1200, 800, "red")):
-                buffer = io.BytesIO()
-                Image.new("RGB", (width, height), color).save(buffer, "JPEG")
-                raw = buffer.getvalue()
-                digest = hashlib.sha256(raw).hexdigest()
-                original, full, thumb = app.prepare_photo(raw, Path(folder), uuid.uuid4().hex)
-                self.assertEqual(hashlib.sha256((app.DATA / original).read_bytes()).hexdigest(), digest)
-                with Image.open(app.DATA / full) as image:
-                    self.assertLessEqual(max(image.size), 3200)
-                with Image.open(app.DATA / thumb) as image:
-                    self.assertLessEqual(max(image.size), 440)
+            for size in [(100, 300), (3500, 500), (380, 250)]:
+                with self.subTest(size=size), Image.new("RGB", size, "white") as source:
+                    output = io.BytesIO()
+                    source.save(output, format="JPEG")
+                    raw = output.getvalue()
+                    original, full, thumb = app.prepare_photo(raw, Path(folder), uuid.uuid4().hex)
+                    self.assertEqual((app.DATA / original).read_bytes(), raw)
+                    with Image.open(app.DATA / full) as image:
+                        self.assertLessEqual(max(image.size), 3200)
+                    with Image.open(app.DATA / thumb) as image:
+                        self.assertLessEqual(max(image.size), 440)
+
+    def test_step_circles_use_own_anchors_and_keep_correct_final_answer(self):
+        value=copy.deepcopy(GRADING)
+        q=value['questions'][0]
+        q.update(question='2+3',student_answer='5',status='correct',anchor_ids=[1,2],
+                 step_review={'summary':'最终答案正确，但一步变形有问题','issues':[
+                     {'text':'第二步的等式不成立','anchor_ids':[2],'bbox':{'x':0,'y':0,'width':1,'height':1},'state':'accepted'},
+                     {'text':'不能圈到邻题','anchor_ids':[3]},
+                     {'text':'不能猜不存在的位置','anchor_ids':[999]}]},
+                 red_strokes=[{'points':[{'x':.1,'y':.1},{'x':.2,'y':.2}]}])
+        anchors=[{'id':i,'text':'测试区域','bbox':{'x':.1,'y':i*.15,'width':.3,'height':.08}} for i in [1,2,3]]
+        app.apply_anchors([q],anchors)
+        app.apply_step_anchors([q],anchors)
+        result=app.validate_grading(app.verify_draft(value),1)
+        q=result['questions'][0]
+        self.assertEqual(q['status'],'correct')
+        self.assertEqual(q['step_review']['issues'][0]['state'],'pending')
+        self.assertAlmostEqual(q['step_review']['issues'][0]['bbox']['y'],.297)
+        self.assertTrue(all(issue['bbox'] is None for issue in q['step_review']['issues'][1:]))
+        self.assertEqual(q['red_strokes'],[],'model output cannot inject teacher handwriting')
+        basis=app.feedback_basis(result)['questions'][0]
+        self.assertNotIn('step_review',basis)
+        self.assertNotIn('red_strokes',basis)
+
+    def test_step_check_keeps_answer_archive_and_fresh_feedback(self):
+        job=self.ready_job()
+        result=copy.deepcopy(job['result']);result['questions'][0].update(question='2+3',student_answer='5',status='correct')
+        job=self.review(job,result)
+        anchors=[{'id':1,'text':'2+3=5','bbox':{'x':.1,'y':.2,'width':.6,'height':.1}}]
+        job['result']['questions'][0]['anchor_ids']=[1]
+        with app.db() as c:
+            c.execute("UPDATE jobs SET result=?,feedback='现有回复',feedback_revision=revision,status='confirmed' WHERE id=?",(json.dumps(job['result']),job['id']))
+            c.execute('UPDATE photos SET localization=? WHERE job_id=?',(json.dumps(anchors),job['id']))
+        before=self.client.get(f"/api/jobs/{job['id']}").json()
+        report={'summary':'答案正确，但中间一步需要核对','issues':[{'text':'这步运算符写错了','anchor_ids':[1]}]}
+        with patch.object(app,'model_call',return_value=report) as model:
+            response=self.client.post(f"/api/jobs/{job['id']}/review-steps",json={'revision':before['revision'],'question_index':0})
+        self.assertEqual(response.status_code,200,response.text)
+        after=response.json();q=after['result']['questions'][0]
+        self.assertEqual((q['status'],q['reviewed']),('correct',True))
+        self.assertEqual(after['status'],'confirmed')
+        self.assertEqual(after['feedback'],'现有回复')
+        self.assertEqual(after['feedback_revision'],after['revision'])
+        self.assertEqual(app.feedback_basis(before['result']),app.feedback_basis(after['result']))
+        self.assertIsNotNone(q['step_review']['issues'][0]['bbox'])
+        self.assertEqual(q['step_review']['issues'][0]['state'],'pending')
+        self.assertEqual(model.call_count,1);self.assertEqual(model.call_args.args[1],'step_review')
+        with patch.object(app,'model_call') as model:
+            conflict=self.client.post(f"/api/jobs/{job['id']}/review-steps",json={'revision':before['revision'],'question_index':0})
+            self.assertEqual(conflict.status_code,409);model.assert_not_called()
+
+    def test_ink_save_preserves_feedback_and_source_edit_invalidates_ai_only(self):
+        job=self.review(self.ready_job())
+        with app.db() as c:
+            c.execute("UPDATE jobs SET status='confirmed',feedback='已核对回复',feedback_revision=revision WHERE id=?",(job['id'],))
+        job=self.client.get(f"/api/jobs/{job['id']}").json()
+        result=copy.deepcopy(job['result']);q=result['questions'][0]
+        q['step_review']={'summary':'步骤问题','issues':[{'text':'第二步有误','state':'accepted','bbox':{'x':.1,'y':.2,'width':.2,'height':.1}}]}
+        strokes=[{'points':[{'x':.12,'y':.22},{'x':.25,'y':.3}]}];q['red_strokes']=strokes
+        response=self.client.put(f"/api/jobs/{job['id']}/review",json={'revision':job['revision'],'result':result,'confirm_questions':[]})
+        self.assertEqual(response.status_code,200,response.text)
+        saved=response.json();self.assertEqual(saved['status'],'confirmed');self.assertEqual(saved['feedback_revision'],saved['revision'])
+        self.assertEqual(saved['result']['questions'][0]['red_strokes'],strokes)
+        result=copy.deepcopy(saved['result']);result['questions'][0]['student_answer']='7'
+        response=self.client.put(f"/api/jobs/{job['id']}/review",json={'revision':saved['revision'],'result':result,'confirm_questions':[]})
+        self.assertEqual(response.status_code,200,response.text)
+        edited=response.json();q=edited['result']['questions'][0]
+        self.assertIsNone(q['step_review'],'a client cannot retain stale accepted AI marks after changing the answer')
+        self.assertEqual(q['red_strokes'],strokes,'teacher marks remain tied to the unchanged photo')
+        self.assertTrue(q['judgment_pending']);self.assertIsNone(edited['feedback_revision'])
+        invalid=copy.deepcopy(edited['result']);invalid['questions'][0]['red_strokes'][0]['points'][0]['x']=1.1
+        denied=self.client.put(f"/api/jobs/{job['id']}/review",json={'revision':edited['revision'],'result':invalid,'confirm_questions':[]})
+        self.assertEqual(denied.status_code,422)
+
+    def test_failed_step_check_preserves_existing_marks_without_retry(self):
+        job=self.ready_job();result=copy.deepcopy(job['result'])
+        result['questions'][0]['step_review']={'summary':'原步骤批注','issues':[{'text':'原问题','state':'accepted'}]}
+        with app.db() as c:
+            c.execute('UPDATE jobs SET result=? WHERE id=?',(json.dumps(result),job['id']))
+        with patch.object(app,'model_call',side_effect=httpx.ReadTimeout('offline step timeout')) as model:
+            response=self.client.post(f"/api/jobs/{job['id']}/review-steps",json={'revision':job['revision'],'question_index':0})
+        self.assertEqual(response.status_code,502,response.text);self.assertEqual(model.call_count,1)
+        after=self.client.get(f"/api/jobs/{job['id']}").json()
+        self.assertEqual(after['status'],job['status']);self.assertEqual(after['revision'],job['revision'])
+        self.assertEqual(after['result']['questions'][0]['step_review'],result['questions'][0]['step_review'])
+
+    def test_cross_page_crop_does_not_copy_teacher_ink_to_another_photo(self):
+        with patch.object(app,'model_call',return_value=copy.deepcopy(GRADING)):
+            response=self.client.post('/api/jobs',data={'student_id':self.student,'day':'2026-10-03','submit_key':uuid.uuid4().hex},files=[('files',('one.jpg',jpeg(),'image/jpeg')),('files',('two.jpg',jpeg(),'image/jpeg'))])
+            self.assertEqual(response.status_code,202,response.text);job=self.wait(response.json()['id'])
+        result=copy.deepcopy(job['result']);result['questions'][0]['red_strokes']=[{'points':[{'x':.1,'y':.1},{'x':.2,'y':.2}]}]
+        response=self.client.put(f"/api/jobs/{job['id']}/review",json={'revision':job['revision'],'result':result,'confirm_questions':[]})
+        self.assertEqual(response.status_code,200,response.text);job=response.json()
+        cropped=copy.deepcopy(GRADING);cropped['questions'][0]['step_review']={'summary':'局部步骤问题','issues':[{'text':'位置未确认','anchor_ids':[1],'bbox':{'x':0,'y':0,'width':1,'height':1}}]}
+        with patch.object(app,'model_call',return_value=cropped):
+            response=self.client.post(f"/api/jobs/{job['id']}/crop",json={'revision':job['revision'],'question_index':0,'photo_id':job['photos'][1]['id'],'x':.1,'y':.1,'width':.8,'height':.6})
+        self.assertEqual(response.status_code,200,response.text)
+        q=response.json()['result']['questions'][0]
+        self.assertEqual(q['page'],2);self.assertEqual(q['red_strokes'],[])
+        self.assertIsNone(q['step_review']['issues'][0]['bbox'],'crop-relative model boxes cannot become page circles')
 
     def test_backup_and_restore_integrity(self):
         job=self.ready_job()

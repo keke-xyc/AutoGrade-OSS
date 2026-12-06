@@ -6,10 +6,12 @@ import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -85,7 +87,7 @@ class MultiUserTests(unittest.TestCase):
         student, job, photo, material, raw = self.seed(self.alice, self.alice_id, "alice-only")
         self.assertEqual(self.alice.get(f"/api/jobs/{job}").status_code, 200)
         bbox = {"x": 0, "y": 0, "width": .8, "height": .8}
-        routes = [("GET", "", None), ("DELETE", "", None), ("PUT", "/review", {"revision": 0, "result": RESULT}), ("POST", "/feedback", {"revision": 0}), ("PUT", "/feedback", {"revision": 0, "feedback": "不应保存"}), ("POST", "/confirm", {"revision": 0}), ("POST", "/retry", {"revision": 0}), ("POST", "/judge-text", {"revision": 0, "question_index": 0}), ("POST", "/crop", {"revision": 0, "question_index": 0, "photo_id": photo, **bbox}), ("PUT", "/location", {"revision": 0, "question_index": 0, "photo_id": photo, "bbox": bbox}), ("POST", "/locate", {"revision": 0, "photo_id": photo})]
+        routes = [("GET", "/status", None), ("GET", f"/pages/{photo}", None), ("GET", "", None), ("DELETE", "", None), ("PUT", "/review", {"revision": 0, "result": RESULT}), ("POST", "/feedback", {"revision": 0}), ("PUT", "/feedback", {"revision": 0, "feedback": "不应保存"}), ("POST", "/confirm", {"revision": 0}), ("POST", "/retry", {"revision": 0}), ("POST", "/judge-text", {"revision": 0, "question_index": 0}), ("POST", "/crop", {"revision": 0, "question_index": 0, "photo_id": photo, **bbox}), ("PUT", "/location", {"revision": 0, "question_index": 0, "photo_id": photo, "bbox": bbox}), ("POST", "/locate", {"revision": 0, "photo_id": photo})]
         with patch.object(app, "model_call") as model:
             for outsider in (self.bob, self.admin):
                 self.assertEqual(outsider.get("/api/students").json(), [])
@@ -262,6 +264,104 @@ class MultiUserTests(unittest.TestCase):
             self.admin.put(f"/api/admin/users/{self.bob_id}/status", json={"enabled": True})
             asyncio.run(run_one())
             self.assertEqual(seen[-1], (bob_job, self.bob_id))
+
+    def test_all_model_entry_points_share_five_request_slots_and_release_on_error(self):
+        _, alice_job, _, _, _ = self.seed(self.alice, self.alice_id)
+        _, bob_job, _, _, _ = self.seed(self.bob, self.bob_id)
+        slots, lock, attempted, release, limit_entered = app.model_slots, threading.Lock(), threading.Event(), threading.Event(), threading.Event()
+        attempts = active = peak = 0
+
+        class ObservedSlots:
+            def __enter__(self):
+                nonlocal attempts
+                with lock:
+                    attempts += 1
+                    if attempts == 7:
+                        attempted.set()
+                slots.acquire()
+
+            def __exit__(self, *args):
+                slots.release()
+
+        def response(*args, **kwargs):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+                if active == app.MODEL_CONCURRENCY:
+                    limit_entered.set()
+            try:
+                if not release.wait(5):
+                    raise AssertionError("offline model slots not released")
+                return app.httpx.Response(200, json={"usage": {"prompt_tokens": 1, "completion_tokens": 2}, "choices": [{"finish_reason": "stop", "message": {"content": "{}"}}]})
+            finally:
+                with lock:
+                    active -= 1
+
+        with patch.object(app, "model_slots", ObservedSlots()), patch.object(app.httpx.Client, "post", side_effect=response) as post, ThreadPoolExecutor(max_workers=7) as pool:
+            futures = [pool.submit(app.model_call, alice_job if i % 2 else bob_job, kind, "offline") for i, kind in enumerate(("grading", "crop", "text_judgment", "location", "feedback", "crop", "location"))]
+            try:
+                self.assertTrue(attempted.wait(4))
+                self.assertTrue(limit_entered.wait(4))
+                self.assertEqual(post.call_count, 5)
+            finally:
+                release.set()
+            for future in futures:
+                self.assertEqual(future.result(timeout=5), {})
+        self.assertEqual(post.call_count, 7)
+        self.assertEqual(peak, 5)
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM calls WHERE job_id=? AND user_id=?", (alice_job, self.alice_id)).fetchone()[0], 3)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM calls WHERE job_id=? AND user_id=?", (bob_job, self.bob_id)).fetchone()[0], 4)
+        with patch.object(app.httpx.Client, "post", side_effect=app.httpx.ReadTimeout("offline")):
+            with self.assertRaises(app.httpx.ReadTimeout):
+                app.model_call(alice_job, "crop", "offline")
+        # Every slot must be available after success and exception paths.
+        acquired = [slots.acquire(blocking=False) for _ in range(app.MODEL_CONCURRENCY)]
+        for success in acquired:
+            if success:
+                slots.release()
+        self.assertEqual(acquired, [True] * app.MODEL_CONCURRENCY)
+
+    def test_account_and_page_failure_are_rechecked_after_waiting_for_model_slot(self):
+        _, job, _, _, _ = self.seed(self.alice, self.alice_id)
+        slots, waiting = app.model_slots, threading.Event()
+
+        class ObservedSlots:
+            def __enter__(self):
+                waiting.set()
+                slots.acquire()
+
+            def __exit__(self, *args):
+                slots.release()
+
+        for _ in range(app.MODEL_CONCURRENCY):
+            slots.acquire()
+        try:
+            with patch.object(app, "model_slots", ObservedSlots()), patch.object(app.httpx.Client, "post") as post, ThreadPoolExecutor(max_workers=1) as pool:
+                stopped=threading.Event()
+                cancelled=pool.submit(app.model_call, job, "grading", "offline", stop_event=stopped)
+                try:
+                    self.assertTrue(waiting.wait(3))
+                    stopped.set()
+                finally:
+                    slots.release()
+                self.assertIsNone(cancelled.result(timeout=3))
+                post.assert_not_called()
+                slots.acquire()
+                waiting.clear()
+                future = pool.submit(app.model_call, job, "crop", "offline")
+                try:
+                    self.assertTrue(waiting.wait(3))
+                    self.assertEqual(self.admin.put(f"/api/admin/users/{self.alice_id}/status", json={"enabled": False}).status_code, 200)
+                finally:
+                    slots.release()
+                with self.assertRaisesRegex(ValueError, "账号已停用"):
+                    future.result(timeout=3)
+                post.assert_not_called()
+        finally:
+            for _ in range(app.MODEL_CONCURRENCY-1):
+                slots.release()
 
     def test_inflight_usage_keeps_owner_when_account_is_disabled(self):
         _, job, photo, _, _ = self.seed(self.alice, self.alice_id)

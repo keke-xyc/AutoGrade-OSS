@@ -6,6 +6,13 @@ const format=require('../static/math-preview.js');
 const mathInput=require('../static/math-input.js');
 assert.equal(mathInput.toLatex('9/8÷7/12'),String.raw`\frac{9}{8}\div \frac{7}{12}`);
 for(const value of ['8又1/3','8 1/3'])assert.equal(mathInput.toLatex(value),String.raw`8\frac{1}{3}`);
+assert.equal(mathInput.toLatex('1.2/0.4 = 3'),String.raw`\frac{1.2}{0.4} = 3`,'decimal fractions must not split decimal digits');
+assert.equal(mathInput.toLatex('1/2.5'),String.raw`\frac{1}{2.5}`);
+assert.equal(mathInput.toLatex('2 1/3 + 3.5/7'),String.raw`2\frac{1}{3} + \frac{3.5}{7}`);
+for(const value of ['1/2/3','2025/5/1'])assert.equal(mathInput.toLatex(value),value,'chained slashes must stay intact');
+const decimalFracHtml=format.mixedHTML('小明写了 3.5/7 答案',true);
+assert.match(decimalFracHtml,/<mfrac><mn>3\.5<\/mn><mn>7<\/mn><\/mfrac>/,'decimal fraction in mixed prose must stay unified');
+assert.doesNotMatch(decimalFracHtml,/3\.<mfrac>/);
 for(const value of ['计算：9/8÷7/12','题干辨认不清','<img src=x>',String.raw`\href{https://x}{1}`])assert.equal(mathInput.toLatex(value),null);
 assert.equal(mathInput.toLatex('1/2\n3/4'),null,'separate answer lines must not be merged into one expression');
 assert.equal(mathInput.savedLatex(String.raw`\frac16\div8\frac13`),String.raw`\frac{1}{6}\div8又1/3`);
@@ -26,6 +33,10 @@ for(const [text,count] of [[mixedAnswer,2],[mixedExpected,1],['原式=3/2×15/4�
 }
 assert.match(format.mixedHTML(mixedAnswer,true),/经约分后末行写/);
 assert.match(format.mixedHTML(mixedExpected,true),/即1\.4625/);
+for(const expr of ['(4/5)÷(2/3)','1/3÷5/6÷14/15','4/5÷(1/5+4÷4/5)']){
+  assert.match(format.mixedHTML(expr),/<mfrac>/,'fraction should have a math layout even in a compact heading');
+  assert.doesNotMatch(format.mixedHTML(expr),/公式未能排版/,'valid elementary expression must render');
+}
 const annotation='117/80 (即1.4625)';
 const annotationPart=format.formulaParts(annotation)[0];
 assert.equal(annotation.slice(annotationPart.start,annotationPart.end),'117/80','annotation parentheses remain outside the editable formula');
@@ -100,11 +111,11 @@ class MockMathfield {
 }
 const mixedSource={id:'keyboard-source',value:'1/2（参考）',disabled:false};
 const mixedPreview={addEventListener(type,handler){this[type]=handler;},querySelector(){return{replaceWith(field){inlineField=field;}};},querySelectorAll(){return[];},set innerHTML(value){repaints++;}};
-const mixedWrapper={dataset:{},closest(){return{open:true};},querySelector(selector){return selector==='textarea'?mixedSource:selector==='label'?{}:mixedPreview;}};
+const mixedWrapper={dataset:{},closest(selector){return selector==='details:not([open])'?null:{open:true};},querySelector(selector){return selector==='textarea'?mixedSource:selector==='label'?{}:mixedPreview;}};
 let keyboardHides=0;
-const keyboardContext=vm.createContext({window:{MathfieldElement:MockMathfield},document:{activeElement:null},MathfieldElement:MockMathfield,mathVirtualKeyboard:{hide(){keyboardHides++;}},AutoGradeText:format,requestAnimationFrame:callback=>frames.push(callback)});
+const keyboardContext=vm.createContext({window:{MathfieldElement:MockMathfield},URL,document:{activeElement:null,baseURI:'https://example.test/static/index.html'},MathfieldElement:MockMathfield,mathVirtualKeyboard:{hide(){keyboardHides++;}},AutoGradeText:format,requestAnimationFrame:callback=>frames.push(callback)});
 vm.runInContext(fs.readFileSync(require.resolve('../static/math-input.js'),'utf8'),keyboardContext);
-keyboardContext.window.AutoGradeMath.mount({querySelectorAll:selector=>selector==='.math-mixed-input'?[mixedWrapper]:[]});
+keyboardContext.window.AutoGradeMath.mount({querySelectorAll:selector=>['.math-mixed-input','.math-input, .math-mixed-input'].includes(selector)?[mixedWrapper]:[]});
 mixedPreview.click({target:{closest:()=>({dataset:{mathStart:'0'},matches:()=>false})}});
 inlineField.focused=false;inlineField.listeners.focusout();
 assert.equal(repaints,0,'a transient blur must not remove the editor immediately');

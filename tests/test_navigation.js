@@ -35,8 +35,8 @@ function harness() {
   const field=node('question-field');field.dataset.field='question';
   const card={dataset:{question:'0'},querySelectorAll:()=>[field]};
   const requests=[],rendered=[],messages=[];
-  let implementation=async()=>{throw new Error('unexpected offline request');},fetchImplementation=async()=>{throw new Error('unexpected offline fetch');};
-  const context=vm.createContext({state,busyStates,structuredClone,AbortController,FormData,URLSearchParams,setTimeout,clearTimeout,
+  let implementation=async()=>{throw new Error('unexpected offline request');},fetchImplementation=async()=>{throw new Error('unexpected offline fetch');},statusSnapshot=null;
+  const context=vm.createContext({state,busyStates,AutoGradeDiagrams:require('../static/math-diagram.js'),structuredClone,AbortController,FormData,URLSearchParams,setTimeout,clearTimeout,
     fetch:(url,options)=>fetchImplementation(url,options),
     document:{hidden:false},location:{hash:'#queue'},window:{scrollTo(){}},
     $:node,$$:selector=>selector==='[data-question]'?[card]:[],confirm:()=>true,
@@ -47,8 +47,17 @@ function harness() {
       field.value=state.job.result.questions[0].question;
       node('#feedback').value=state.job.feedback;node('#teacher-notes').value=state.job.teacher_notes;
       node('#observations').value=state.job.result.observations.join('\n');node('#warnings').value=state.job.result.warnings.join('\n');},
-    api:async(route,options={})=>{const request={route,options,body:options.body?JSON.parse(options.body):undefined};requests.push(request);return implementation(request);}});
-  for(const name of ['requestContext','contextCurrent','applyJob','snapshotReview','expireSession','restoreDraft','collectReview','saveReview','route','costText','processingHTML','updateProcessingProgress','poll'])
+    api:async(route,options={})=>{
+      const request={route,options,body:options.body?JSON.parse(options.body):undefined};requests.push(request);
+      if(!options.method&&statusSnapshot&&route===`/api/jobs/${statusSnapshot.id}`){const full=statusSnapshot;statusSnapshot=null;return full;}
+      const value=await implementation(request);
+      if(route.endsWith('/status')){
+        statusSnapshot=value;
+        return Object.fromEntries(['id','status','revision','updated','progress','photos'].map(key=>[key,value[key]]));
+      }
+      return value;
+    }});
+  for(const name of ['requestContext','contextCurrent','applyJob','snapshotReview','expireSession','restoreDraft','collectReview','persistDraft','saveReview','route','costText','processingHTML','updateProcessingProgress','updateCompletedPages','poll'])
     vm.runInContext(functionSource(name),context);
   return {state,node,field,requests,rendered,messages,context,setAPI:fn=>implementation=fn,setFetch:fn=>fetchImplementation=fn};
 }
@@ -89,6 +98,16 @@ async function main() {
   assert.equal(again.state.job.id,'A');assert.equal(again.state.job.revision,7);
   assert.deepEqual(again.rendered.map(value=>value.revision),[7]);
 
+  const confirming=harness(),confirmations=[];
+  confirming.state.route='#review/A';confirming.state.job=job('A');confirming.state.dirty=true;
+  confirming.context.askConfirm=()=>new Promise(resolve=>confirmations.push(resolve));
+  confirming.context.location.hash='#students';const earlier=confirming.context.route();
+  confirming.context.location.hash='#upload';const latest=confirming.context.route();
+  confirmations[0](false);await earlier;
+  assert.equal(confirming.context.location.hash,'#upload','取消较早的确认不能覆盖最新导航');
+  confirmations[1](true);await latest;
+  assert.equal(confirming.state.route,'#upload');
+
   // Timers and foreground refresh must share a single flight.
   const polling=harness();let release;
   polling.state.route='#review/A';polling.context.location.hash=polling.state.route;polling.state.job=job('A',5,10);
@@ -115,6 +134,17 @@ async function main() {
   polling.setAPI(async()=>job('A',10,60));await polling.context.poll();
   assert.equal(polling.state.job.status,'review');assert.equal(polling.state.job.revision,10);
   assert.equal(polling.node('#feedback').value,'超时等待中保留的手动回复');assert.equal(polling.state.feedbackDirty,true);
+  // 状态轮询发出后，如回复文本又发生变化，不得用请求开始时的旧快照覆盖新输入。
+  polling.state.job.status='judging';
+  polling.node('#feedback').value='请求开始时的回复';
+  let completeReplyStatus;
+  polling.setAPI(()=>new Promise(resolve=>completeReplyStatus=resolve));
+  const replyPending=polling.context.poll();await drain();
+  polling.node('#feedback').value='等待网络期间新输入的回复';
+  completeReplyStatus(job('A',11,70));await replyPending;
+  assert.equal(polling.node('#feedback').value,'等待网络期间新输入的回复');
+  assert.equal(polling.state.feedbackDirty,true);
+  assert.equal(polling.state.job.revision,11);
 
   // A live single-page model request has stage/time, never a made-up percentage.
   const progress=harness(),now=Date.now()/1000;
@@ -128,6 +158,15 @@ async function main() {
   const multi={...progress.state.job,photos:[{page:1,recognized:true},{page:2,recognized:false}]};
   assert.match(progress.context.processingHTML(multi),/<progress max="2" value="1"/);
   const activeProgress=structuredClone(progress.state.job);
+  progress.state.job={...multi,photos:[...multi.photos,{page:3,recognized:false}],progress:{stage:'locating',page:3,started_at:now-80,stage_started_at:now-5,
+    pages:[{page:2,stage:'grading',stage_started_at:now-65},{page:3,stage:'locating',stage_started_at:now-5}]}};
+  progress.context.updateProcessingProgress();
+  assert.match(progress.node('#processing-title').textContent,/正在并行批改.*第 2、3 \/ 3 张/);
+  assert.match(progress.node('#processing-detail').textContent,/第 2 张处理时间较长/,'each page keeps its own model-wait timer');
+  progress.state.job.progress={stage:'grading',page:3,started_at:now-80,stage_started_at:now-5,pages:[{page:3,stage:'grading',stage_started_at:now-5}]};
+  progress.context.updateProcessingProgress();
+  assert.match(progress.node('#processing-title').textContent,/识别与批改.*第 3 \/ 3 张/);
+  assert.doesNotMatch(progress.node('#processing-detail').textContent,/处理时间较长/,'a completed slow page must not make a new page look stalled');
   progress.state.job={...activeProgress,status:'queued',created:now-3600,updated:now-5,progress:null};
   progress.context.updateProcessingProgress();
   assert.match(progress.node('#processing-title').textContent,/等待开始批改/);
@@ -178,6 +217,12 @@ async function main() {
   assert.equal(auth.state.conflictDraft.result.questions[0].question,'未保存的题目');
   assert.equal(auth.state.dirty,false,'an old draft must not be silently attached to a new server revision');
 
+  const missing=harness();missing.state.user={user_id:'alice'};missing.context.location.hash='#review/A';let conflictShown=false;
+  missing.context.AutoGradeDrafts={load:(user,id)=>{assert.equal(user,'alice');assert.equal(id,'A');return oldDraft;}};
+  missing.context.escapeHTML=value=>String(value);missing.context.renderConflictDraft=()=>conflictShown=true;
+  missing.setAPI(async()=>{throw new Error('作业不存在');});await missing.context.route(true);
+  assert.equal(missing.state.job,null);assert.equal(missing.state.conflictDraft,oldDraft);assert.equal(conflictShown,true,'a missing job must still expose its local draft for copying');
+
   const realAuth=harness();realAuth.state.job=job('A');realAuth.state.route='#review/A';realAuth.context.renderReview();
   realAuth.field.value='401 时仍保留的题目';realAuth.state.dirty=true;
   vm.runInContext(functionSource('apiErrorMessage'),realAuth.context);
@@ -223,6 +268,26 @@ async function main() {
   const leaving=listing.context.loadJobs();listing.state.generation++;
   listResolvers[2]({items:[{id:'late-after-navigation'}],total:1,counts:{}});await leaving;
   assert.equal(listing.state.jobs[0].id,'latest-list');assert.equal(listRender,1);
+
+  // 401 expiry closes cross-module controllers & forced relogin route(true) bypasses stale canLeave prompts.
+  const cross=harness();
+  let papersClosed=0,apiClosed=0,diagramsClosed=0,canLeaveCalls=0;
+  cross.context.AutoGradePapers={close(){papersClosed++;},canLeave(){canLeaveCalls++;return false;},open(){}};
+  cross.context.AutoGradeApiSettings={close(){apiClosed++;},canLeave(){canLeaveCalls++;return false;},open(){}};
+  cross.context.AutoGradeDiagrams={close(){diagramsClosed++;}};
+  const removedClasses=[];
+  cross.context.document.body={classList:{remove(...names){removedClasses.push(...names);},toggle(){}}};
+  cross.state.route='#papers/p1';cross.context.location.hash='#papers/p1';
+  cross.context.expireSession();
+  assert.equal(papersClosed,1,'expireSession must close paper polling');
+  assert.equal(apiClosed,1,'expireSession must close api-settings state');
+  assert.equal(diagramsClosed,1,'expireSession must close diagram state');
+  assert.ok(removedClasses.includes('paper-reading'),'expireSession must clear paper-reading body class');
+  cross.state.csrf='relogged-csrf';cross.context.location.hash='#queue';
+  await cross.context.route(true);
+  assert.equal(canLeaveCalls,0,'forced route(true) after relogin must bypass canLeave lock');
+  assert.equal(cross.state.route,'#queue');
+
   console.log('Navigation races, actual save target, single-flight polling, edit guards and in-memory reauthentication drafts: OK');
 }
 const deadline=setTimeout(()=>{console.error('Navigation regression did not finish; a request or lock remained pending.');process.exit(1);},10000);

@@ -6,3 +6,8 @@ backups
 __pycache__
 .git
 tests
+
+models/doc_orientation.onnx
+node_modules
+test-results
+test_photos

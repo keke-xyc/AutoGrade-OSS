@@ -27,6 +27,7 @@ inputs.forEach((input, index) => {
   assert.equal(input.type, 'password');
   assert.equal(buttons[index].type, 'button', 'the eye must never submit a form');
   assert.equal(buttons[index].getAttribute('aria-controls'), input.id);
+  assert.equal(buttons[index].getAttribute('aria-pressed'), 'false');
   assert.equal(buttons[index].getAttribute('aria-label'), '显示' + input.labels[0].textContent);
   assert.equal(input.spellcheck, false);
   assert.equal(input.getAttribute('autocapitalize'), 'none');
@@ -39,15 +40,20 @@ buttons[0].events.click[0]();
 assert.equal(inputs[0].type, 'text');
 assert.equal(inputs[1].type, 'password', 'each eye controls only its own field');
 assert.equal(buttons[0].getAttribute('aria-label'), '隐藏当前密码');
+assert.equal(buttons[0].getAttribute('aria-pressed'), 'true');
 assert.equal(buttons[0].dataset.visible, 'true');
 assert.equal(inputs[0].value, 'Long password with spaces!123');
 assert.deepEqual([inputs[0].selectionStart, inputs[0].selectionEnd], [5, 9]);
 buttons[0].events.click[0]();
 assert.equal(inputs[0].type, 'password');
+assert.equal(buttons[0].getAttribute('aria-pressed'), 'false');
 for (const event of ['submit', 'reset']) {
   buttons.forEach(button => button.events.click[0]());
   form.events[event].forEach(callback => callback());
   inputs.forEach(input => assert.equal(input.type, 'password', event + ' must restore masking'));
-  buttons.forEach(button => assert.equal(button.dataset.visible, 'false'));
+  buttons.forEach(button => {
+    assert.equal(button.dataset.visible, 'false');
+    assert.equal(button.getAttribute('aria-pressed'), 'false');
+  });
 }
 console.log('Password visibility, independent fields, labels, selection, submit and reset masking: OK');
