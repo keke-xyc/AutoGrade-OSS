@@ -757,7 +757,9 @@
     }
     const image = $('[data-paper-image]');
     if (image) {
-      image.addEventListener('load', layoutImage, { once: true });
+      image.addEventListener('load', () => {
+        if ($('[data-paper-image]') === image) layoutImage();
+      }, { once: true });
       if (image.complete) layoutImage();
     }
     if (draft.editor) {
@@ -1022,6 +1024,8 @@
   }
 
   function layoutImage() {
+    // A queued image load can run after deletion clears the paper but before navigation removes the reader.
+    if (!session.active || !paper) return;
     const activeChip = $('.paper-q-chip[aria-current="true"]');
     if (activeChip && typeof activeChip.scrollIntoView === 'function') {
       try { activeChip.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* Optional smooth alignment. */ }
@@ -1030,7 +1034,7 @@
     const viewport = $('.paper-viewport');
     const stage = $('.paper-image-stage');
     const q = currentQuestion();
-    if (!image?.naturalWidth) return;
+    if (!image?.naturalWidth || !viewport || !stage) return;
     const box = !view.whole && !draft.cropMode ? UI.cropBounds(paper.questions, view.pageNumber, q) : null;
     viewport.style.aspectRatio = box ? String(box.width * image.naturalWidth / (box.height * image.naturalHeight)) : '';
     stage.style.position = box ? 'absolute' : 'relative';

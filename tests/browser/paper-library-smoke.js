@@ -24,6 +24,20 @@ async function main(){
     const context=await browser.newContext({viewport:{width:size.width,height:size.height}});
     await context.addInitScript(theme=>localStorage.setItem('autograde-theme',theme),size.theme);
     const page=await context.newPage(),errors=[],deletes=[];
+    await page.addInitScript(() => {
+      const handlers = new WeakMap();
+      const add = HTMLImageElement.prototype.addEventListener;
+      HTMLImageElement.prototype.addEventListener = function (type, listener, options) {
+        if (type === 'load' && this.matches('[data-paper-image]')) handlers.set(this, listener);
+        return add.call(this, type, listener, options);
+      };
+      window.replayPaperImageLoad = image => {
+        const listener = handlers.get(image);
+        if (!listener || !image.naturalWidth) return false;
+        listener.call(image, new Event('load'));
+        return true;
+      };
+    });
     page.on('pageerror',error=>errors.push(error.message));
     let paper=detail(),items=[{id:'paper-one',title:'期中综合练习',grade:'五年级',status:'ready',revision:3,pages:4,cover_page_id:'page-1'},
       {id:paper.id,title:paper.title,grade:paper.grade,status:'ready',revision:paper.revision,pages:4,cover_page_id:'page-1'},
@@ -161,7 +175,26 @@ async function main(){
     assert.equal(await page.locator('[data-delete-paper]').isEnabled(),true,'detail deletion failure unlocks the interface');
     assert.equal(await page.locator('.paper-header-menu .card-menu-trigger').evaluate(node=>node===document.activeElement),true,'detail delete failure restores focus to visible menu trigger');
     assert.equal(await page.locator('#paper-edit-question').inputValue(),'失败或取消删除时保留的更正');
-    failure=0;await openHeaderMenu();await page.locator('[data-delete-paper]').click();await respondConfirm();await page.locator('[data-paper-card="paper-busy"]').waitFor();
+    failure=0;hold=true;release=null;
+    await openHeaderMenu();await page.locator('[data-delete-paper]').click();await respondConfirm();
+    for(let n=0;n<50&&!release;n++)await page.waitForTimeout(20);assert(release);
+    await page.locator('[data-paper-image]').evaluate(img=>img.decode());
+    await page.evaluate(() => {
+      const image = document.querySelector('[data-paper-image]');
+      const toast = document.querySelector('#toast');
+      const observer = new MutationObserver(() => {
+        if (!toast.textContent.includes('试卷已删除')) return;
+        observer.disconnect();
+        window.paperLoadReplayAttempted = image.isConnected;
+        window.paperLoadReplaySucceeded = window.replayPaperImageLoad(image);
+      });
+      observer.observe(toast, { childList: true, subtree: true, characterData: true });
+    });
+    hold=false;release();
+    await page.locator('[data-paper-card="paper-busy"]').waitFor();
+    assert.equal(await page.evaluate(()=>window.paperLoadReplayAttempted),true,'replays the queued image load before the old reader is removed');
+    assert.deepEqual(errors, [], 'queued image callback must not raise a page error after deletion');
+    assert.equal(await page.evaluate(()=>window.paperLoadReplaySucceeded),true,'queued image callback safely ignores a deleted paper');
     items[0].status='ready';await page.locator('[data-refresh-papers]').click();await page.waitForFunction(()=>!document.querySelector('[data-refresh-papers]').disabled);
     await openCardMenu(page.locator('[data-paper-card="paper-busy"]'));await page.locator('[data-delete-list-paper="paper-busy"]').click();await respondConfirm();await page.getByRole('heading',{name:'还没有试卷',exact:true}).waitFor();
     assert.equal(await page.locator('#papers-view a[href="#papers/new"]').count(),1,'empty list has one clear upload action');
